@@ -12,9 +12,18 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://dine-flow-6ioi.onrender.com",
+        "EXPO_PUBLIC_SOCKET_URL": "https://dine-flow-6ioi.onrender.com"
       }
     },
-    "production": {}
+    "production": {
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://dine-flow-6ioi.onrender.com",
+        "EXPO_PUBLIC_SOCKET_URL": "https://dine-flow-6ioi.onrender.com"
+      }
+    }
   },
   "submit": {
     "production": {}
