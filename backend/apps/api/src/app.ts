@@ -17,6 +17,7 @@ import {
   webhooksRouter,
 } from './modules/billing/billing.routes.js';
 import { cashDrawerRouter } from './modules/cash-drawer/cash-drawer.routes.js';
+import { adminInventoryRouter } from './modules/inventory/inventory.routes.js';
 import { kdsRouter } from './modules/kds/kds.routes.js';
 import { adminMediaRouter } from './modules/media/media.routes.js';
 import { adminMenuRouter, kdsStockRouter } from './modules/menu/menu.routes.js';
@@ -84,6 +85,7 @@ export function createApp() {
   app.use('/api/v1/admin/staff', adminStaffRouter);
   app.use('/api/v1/admin/media', adminMediaRouter);
   app.use('/api/v1/admin/menu', adminMenuRouter);
+  app.use('/api/v1/admin/inventory', adminInventoryRouter);
   app.use('/api/v1/attendance', attendanceRouter);
   app.use('/api/v1/cash-drawer', cashDrawerRouter);
   app.use('/api/v1/reports', reportsRouter);

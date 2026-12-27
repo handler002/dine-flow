@@ -222,3 +222,51 @@ export const ApiErrorCode = {
   UNPAID_TAB_LIMIT_EXCEEDED: 'UNPAID_TAB_LIMIT_EXCEEDED',
 } as const;
 export type ApiErrorCode = (typeof ApiErrorCode)[keyof typeof ApiErrorCode];
+
+// ==========================================
+// LAYER 2 INVENTORY ENUMS
+// ==========================================
+
+export const InventoryBaseUnit = {
+  GRAM: 'GRAM',
+  MILLILITER: 'MILLILITER',
+  PIECE: 'PIECE',
+} as const;
+export type InventoryBaseUnit =
+  (typeof InventoryBaseUnit)[keyof typeof InventoryBaseUnit];
+
+export const InventoryInputUnit = {
+  G: 'g',
+  KG: 'kg',
+  ML: 'ml',
+  L: 'l',
+  PCS: 'pcs',
+  DOZEN: 'dozen',
+} as const;
+export type InventoryInputUnit =
+  (typeof InventoryInputUnit)[keyof typeof InventoryInputUnit];
+
+export const PurchasePaymentStatus = {
+  PAID: 'PAID',
+  PARTIAL: 'PARTIAL',
+  CREDIT: 'CREDIT',
+} as const;
+export type PurchasePaymentStatus =
+  (typeof PurchasePaymentStatus)[keyof typeof PurchasePaymentStatus];
+
+export const StockMovementType = {
+  OPENING: 'OPENING',
+  PURCHASE: 'PURCHASE',
+  ORDER_DEDUCT: 'ORDER_DEDUCT',
+  CANCEL_RESTORE: 'CANCEL_RESTORE',
+  WASTAGE: 'WASTAGE',
+  SPOILAGE: 'SPOILAGE',
+  EXPIRED: 'EXPIRED',
+  STAFF_MEAL: 'STAFF_MEAL',
+  THEFT: 'THEFT',
+  PHYSICAL_AUDIT: 'PHYSICAL_AUDIT',
+  PREP_PRODUCTION: 'PREP_PRODUCTION',
+  PREP_CONSUME: 'PREP_CONSUME',
+} as const;
+export type StockMovementType =
+  (typeof StockMovementType)[keyof typeof StockMovementType];

@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Package,
   QrCode,
   ReceiptText,
   Settings,
@@ -29,6 +30,7 @@ interface NavItem {
 const ADMIN_NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', href: '/admin', icon: LayoutDashboard },
   { label: 'Menu Builder', href: '/admin/menu', icon: UtensilsCrossed },
+  { label: 'Inventory', href: '/admin/inventory', icon: Package },
   { label: 'Tables & QR', href: '/admin/tables', icon: QrCode },
   { label: 'Staff & PINs', href: '/admin/staff', icon: Users },
   { label: 'Attendance', href: '/admin/attendance', icon: Clock },

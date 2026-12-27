@@ -36,6 +36,10 @@ import {
   broadcastStockChanges,
   deductCountableStockInTx,
 } from '../../utils/stock-deduction.js';
+import {
+  deductOrderRecipesInTx,
+  voidOrderItemInventoryInTx,
+} from '../inventory/inventory.fifo.js';
 import type { SessionCallerContext } from '../sessions/sessions.service.js';
 
 function assertCallerCanAccessSession(
@@ -419,6 +423,8 @@ export async function voidOrderItem(
       );
     }
 
+    const wasQueued = item.kitchen_status === OrderItemKitchenStatus.QUEUED;
+
     const voidedItem = await tx.orderItem.update({
       where: { id: item.id },
       data: {
@@ -429,6 +435,17 @@ export async function voidOrderItem(
         voided_by_staff_id: managerId,
       },
     });
+
+    await voidOrderItemInventoryInTx(
+      tx,
+      restaurantId,
+      item.id,
+      wasQueued,
+      input.reason_note
+        ? `Item void (${input.reason_code}): ${input.reason_note}`
+        : `Item void (${input.reason_code})`,
+      managerId
+    );
 
     await tx.auditLog.create({
       data: {
@@ -956,6 +973,15 @@ export async function handlePaymentWebhook(
           quantity: i.quantity,
         }))
       );
+
+      const recipeStockChanges = await deductOrderRecipesInTx(
+        tx,
+        order.restaurant_id,
+        order.id
+      );
+      if (recipeStockChanges.length > 0) {
+        stockChanges = [...stockChanges, ...recipeStockChanges];
+      }
 
       const taxCalc = computeGroupedTaxBreakdown(
         order.items,

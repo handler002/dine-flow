@@ -474,24 +474,44 @@ export async function getMenuPerformanceReport(
     toStr
   );
 
-  const items = await prisma.orderItem.findMany({
-    where: {
-      kitchen_status: { not: OrderItemKitchenStatus.VOIDED },
-      order: {
-        restaurant_id: restaurantId,
-        status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REJECTED] },
-        created_at: { gte: start, lte: end },
-      },
-    },
-    include: {
-      menu_item: {
-        select: {
-          dietary_type: true,
-          category: { select: { name: true } },
+  const [items, recipeRows] = await Promise.all([
+    prisma.orderItem.findMany({
+      where: {
+        kitchen_status: { not: OrderItemKitchenStatus.VOIDED },
+        order: {
+          restaurant_id: restaurantId,
+          status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REJECTED] },
+          created_at: { gte: start, lte: end },
         },
       },
-    },
-  });
+      include: {
+        menu_item: {
+          select: {
+            dietary_type: true,
+            category: { select: { name: true } },
+          },
+        },
+      },
+    }),
+    prisma.recipeIngredient.findMany({
+      where: { restaurant_id: restaurantId, menu_item_id: { not: null } },
+      include: {
+        raw_material: { select: { avg_cost_per_base_minor: true } },
+      },
+    }),
+  ]);
+
+  const unitCogsByMenuItem = new Map<string, number>();
+  for (const r of recipeRows) {
+    if (!r.menu_item_id) continue;
+    const ingCost = Math.round(
+      r.quantity_base * r.raw_material.avg_cost_per_base_minor
+    );
+    unitCogsByMenuItem.set(
+      r.menu_item_id,
+      (unitCogsByMenuItem.get(r.menu_item_id) ?? 0) + ingCost
+    );
+  }
 
   const agg = new Map<
     string,
@@ -527,13 +547,32 @@ export async function getMenuPerformanceReport(
 
   const menuItems = Array.from(agg.values())
     .sort((a, b) => b.quantity_sold - a.quantity_sold || b.gross_revenue_minor - a.gross_revenue_minor)
-    .map((entry) => ({
-      ...entry,
-      revenue_share_percent:
-        totalRevenueMinor > 0
-          ? Number(((entry.gross_revenue_minor / totalRevenueMinor) * 100).toFixed(2))
-          : 0,
-    }));
+    .map((entry) => {
+      const hasRecipe = unitCogsByMenuItem.has(entry.menu_item_id);
+      const unitCogsMinor = unitCogsByMenuItem.get(entry.menu_item_id) ?? 0;
+      const totalCogsMinor = unitCogsMinor * entry.quantity_sold;
+      const grossProfitMinor = entry.gross_revenue_minor - totalCogsMinor;
+      const marginPercent =
+        hasRecipe && entry.gross_revenue_minor > 0
+          ? Number(
+              ((grossProfitMinor / entry.gross_revenue_minor) * 100).toFixed(1)
+            )
+          : null;
+
+      return {
+        ...entry,
+        revenue_share_percent:
+          totalRevenueMinor > 0
+            ? Number(
+                ((entry.gross_revenue_minor / totalRevenueMinor) * 100).toFixed(2)
+              )
+            : 0,
+        unit_cogs_minor: hasRecipe ? unitCogsMinor : null,
+        total_cogs_minor: hasRecipe ? totalCogsMinor : null,
+        gross_profit_minor: hasRecipe ? grossProfitMinor : null,
+        margin_percent: marginPercent,
+      };
+    });
 
   return {
     from: fromLabel,

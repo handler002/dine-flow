@@ -158,6 +158,8 @@ enum AuditEntityType {
   INVOICE
   STAFF
   MENU_ITEM
+  RAW_MATERIAL
+  PURCHASE
 }
 
 enum AuditActionType {
@@ -177,6 +179,33 @@ enum AuditReasonCode {
   VIP_STAFF_DISCOUNT
   OUT_OF_STOCK
   OTHER
+}
+
+enum InventoryBaseUnit {
+  GRAM
+  MILLILITER
+  PIECE
+}
+
+enum PurchasePaymentStatus {
+  PAID
+  PARTIAL
+  CREDIT
+}
+
+enum StockMovementType {
+  OPENING
+  PURCHASE
+  ORDER_DEDUCT
+  CANCEL_RESTORE
+  WASTAGE
+  SPOILAGE
+  EXPIRED
+  STAFF_MEAL
+  THEFT
+  PHYSICAL_AUDIT
+  PREP_PRODUCTION
+  PREP_CONSUME
 }
 
 // ==========================================
@@ -233,6 +262,12 @@ model Restaurant {
   cash_drawer_shifts CashDrawerShift[]
   audit_logs         AuditLog[]
   meal_ratings       MealRating[]
+  raw_materials      RawMaterial[]
+  suppliers          Supplier[]
+  purchases          Purchase[]
+  inventory_batches  InventoryBatch[]
+  recipe_ingredients RecipeIngredient[]
+  stock_movements    StockMovement[]
 
   @@map("restaurants")
 }
@@ -331,6 +366,8 @@ model StaffUser {
   cash_drawer_movements        CashDrawerMovement[]
   actor_audit_logs             AuditLog[]           @relation("AuditActorStaff")
   approver_audit_logs          AuditLog[]           @relation("AuditApproverManager")
+  recorded_purchases           Purchase[]           @relation("PurchaseRecordedBy")
+  stock_movements              StockMovement[]      @relation("StockMovementActor")
 
   @@index([restaurant_id, is_active])
   @@map("staff_users")
@@ -428,10 +465,11 @@ model MenuItem {
   created_at             DateTime    @default(now()) @db.Timestamptz(6)
   updated_at             DateTime    @updatedAt @db.Timestamptz(6)
 
-  restaurant      Restaurant              @relation(fields: [restaurant_id], references: [id], onDelete: Cascade)
-  category        MenuCategory            @relation(fields: [category_id], references: [id], onDelete: Cascade)
-  modifier_groups MenuItemModifierGroup[]
-  order_items     OrderItem[]
+  restaurant         Restaurant              @relation(fields: [restaurant_id], references: [id], onDelete: Cascade)
+  category           MenuCategory            @relation(fields: [category_id], references: [id], onDelete: Cascade)
+  modifier_groups    MenuItemModifierGroup[]
+  order_items        OrderItem[]
+  recipe_ingredients RecipeIngredient[]
 
   @@index([restaurant_id, category_id, is_active])
   @@map("menu_items")
@@ -460,8 +498,9 @@ model ModifierOption {
   price_delta_minor     Int                 @default(0)
   is_in_stock           Boolean             @default(true)
   sort_order            Int                 @default(0)
-  modifier_group        ModifierGroup       @relation(fields: [modifier_group_id], references: [id], onDelete: Cascade)
-  order_item_modifiers  OrderItemModifier[]
+  modifier_group       ModifierGroup       @relation(fields: [modifier_group_id], references: [id], onDelete: Cascade)
+  order_item_modifiers OrderItemModifier[]
+  recipe_ingredients   RecipeIngredient[]
 
   @@index([modifier_group_id, sort_order])
   @@map("modifier_options")
@@ -643,6 +682,7 @@ model Order {
   items                    OrderItem[]
   invoices                 Invoice[]
   payments                 Payment[]
+  stock_movements          StockMovement[]
 
   @@index([restaurant_id, status, created_at])
   @@index([restaurant_id, business_date, pickup_token])
@@ -671,6 +711,7 @@ model OrderItem {
   menu_group      MenuGroup           @relation(fields: [menu_group_id], references: [id])
   voided_by_staff StaffUser?          @relation(fields: [voided_by_staff_id], references: [id])
   modifiers       OrderItemModifier[]
+  stock_movements StockMovement[]
 
   @@index([order_id])
   @@index([menu_group_id, kitchen_status])
@@ -871,4 +912,188 @@ model MealRating {
 
   @@index([restaurant_id, created_at])
   @@map("meal_ratings")
+}
+
+// ==========================================
+// 8. LAYER 2 RAW-MATERIAL INVENTORY & RECIPES
+// ==========================================
+
+model RawMaterial {
+  id                     String            @id @default(cuid())
+  restaurant_id          String
+  name                   String
+  sku_code               String?
+  category_name          String            @default("General")
+  base_unit              InventoryBaseUnit
+  default_display_unit   String            @default("g")
+  current_stock_base     Int               @default(0)
+  minimum_threshold_base Int               @default(0)
+  avg_cost_per_base_minor Float            @default(0)
+  auto_86_on_zero        Boolean           @default(false)
+  is_prep_item           Boolean           @default(false)
+  prep_yield_base        Int?
+  is_active              Boolean           @default(true)
+  created_at             DateTime          @default(now()) @db.Timestamptz(6)
+  updated_at             DateTime          @updatedAt @db.Timestamptz(6)
+
+  restaurant          Restaurant         @relation(fields: [restaurant_id], references: [id], onDelete: Cascade)
+  purchase_items      PurchaseItem[]
+  batches             InventoryBatch[]
+  recipe_usages       RecipeIngredient[] @relation("IngredientRawMaterial")
+  prep_sub_ingredients RecipeIngredient[] @relation("ParentPrepMaterial")
+  stock_movements     StockMovement[]
+
+  @@unique([restaurant_id, name])
+  @@index([restaurant_id, is_active])
+  @@map("raw_materials")
+}
+
+model Supplier {
+  id             String   @id @default(cuid())
+  restaurant_id  String
+  name           String
+  contact_person String?
+  phone          String?
+  email          String?
+  gst_number     String?
+  notes          String?
+  is_active      Boolean  @default(true)
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime @updatedAt @db.Timestamptz(6)
+
+  restaurant Restaurant @relation(fields: [restaurant_id], references: [id], onDelete: Cascade)
+  purchases  Purchase[]
+
+  @@index([restaurant_id, is_active])
+  @@map("suppliers")
+}
+
+model Purchase {
+  id                   String                @id @default(cuid())
+  restaurant_id        String
+  supplier_id          String
+  invoice_number       String
+  purchase_date        DateTime              @db.Timestamptz(6)
+  discount_minor       Int                   @default(0)
+  tax_total_minor      Int                   @default(0)
+  grand_total_minor    Int
+  payment_status       PurchasePaymentStatus @default(PAID)
+  paid_amount_minor    Int                   @default(0)
+  payment_method       String?
+  notes                String?
+  recorded_by_staff_id String?
+  created_at           DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime              @updatedAt @db.Timestamptz(6)
+
+  restaurant        Restaurant      @relation(fields: [restaurant_id], references: [id], onDelete: Cascade)
+  supplier          Supplier        @relation(fields: [supplier_id], references: [id])
+  recorded_by_staff StaffUser?      @relation("PurchaseRecordedBy", fields: [recorded_by_staff_id], references: [id])
+  items             PurchaseItem[]
+  stock_movements   StockMovement[]
+
+  @@index([restaurant_id, purchase_date])
+  @@index([supplier_id])
+  @@map("purchases")
+}
+
+model PurchaseItem {
+  id               String    @id @default(cuid())
+  purchase_id      String
+  raw_material_id  String
+  input_quantity   Float
+  input_unit       String
+  base_quantity    Int
+  unit_price_minor Int
+  tax_bps          Int       @default(0)
+  line_total_minor Int
+  batch_number     String?
+  expiry_date      DateTime? @db.Timestamptz(6)
+
+  purchase     Purchase         @relation(fields: [purchase_id], references: [id], onDelete: Cascade)
+  raw_material RawMaterial      @relation(fields: [raw_material_id], references: [id])
+  batches      InventoryBatch[]
+
+  @@index([purchase_id])
+  @@index([raw_material_id])
+  @@map("purchase_items")
+}
+
+model InventoryBatch {
+  id                       String    @id @default(cuid())
+  restaurant_id            String
+  raw_material_id          String
+  purchase_item_id         String?
+  batch_number             String
+  initial_qty_base         Int
+  remaining_qty_base       Int
+  unit_cost_per_base_minor Float
+  received_at              DateTime  @default(now()) @db.Timestamptz(6)
+  expiry_date              DateTime? @db.Timestamptz(6)
+  is_expired_written_off   Boolean   @default(false)
+  created_at               DateTime  @default(now()) @db.Timestamptz(6)
+
+  restaurant      Restaurant      @relation(fields: [restaurant_id], references: [id], onDelete: Cascade)
+  raw_material    RawMaterial     @relation(fields: [raw_material_id], references: [id], onDelete: Cascade)
+  purchase_item   PurchaseItem?   @relation(fields: [purchase_item_id], references: [id])
+  stock_movements StockMovement[]
+
+  @@index([restaurant_id, raw_material_id, remaining_qty_base])
+  @@index([restaurant_id, expiry_date])
+  @@map("inventory_batches")
+}
+
+model RecipeIngredient {
+  id                      String   @id @default(cuid())
+  restaurant_id           String
+  menu_item_id            String?
+  modifier_option_id      String?
+  parent_prep_material_id String?
+  raw_material_id         String
+  quantity_base           Int
+  display_unit            String
+  created_at              DateTime @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime @updatedAt @db.Timestamptz(6)
+
+  restaurant           Restaurant      @relation(fields: [restaurant_id], references: [id], onDelete: Cascade)
+  menu_item            MenuItem?       @relation(fields: [menu_item_id], references: [id], onDelete: Cascade)
+  modifier_option      ModifierOption? @relation(fields: [modifier_option_id], references: [id], onDelete: Cascade)
+  parent_prep_material RawMaterial?    @relation("ParentPrepMaterial", fields: [parent_prep_material_id], references: [id], onDelete: Cascade)
+  raw_material         RawMaterial     @relation("IngredientRawMaterial", fields: [raw_material_id], references: [id])
+
+  @@index([restaurant_id, menu_item_id])
+  @@index([restaurant_id, modifier_option_id])
+  @@index([restaurant_id, parent_prep_material_id])
+  @@index([raw_material_id])
+  @@map("recipe_ingredients")
+}
+
+model StockMovement {
+  id                       String            @id @default(cuid())
+  restaurant_id            String
+  raw_material_id          String
+  batch_id                 String?
+  movement_type            StockMovementType
+  delta_base               Int
+  balance_after_base       Int
+  unit_cost_per_base_minor Float
+  total_cost_minor         Int
+  order_id                 String?
+  order_item_id            String?
+  purchase_id              String?
+  notes                    String?
+  actor_staff_id           String?
+  created_at               DateTime          @default(now()) @db.Timestamptz(6)
+
+  restaurant   Restaurant      @relation(fields: [restaurant_id], references: [id], onDelete: Cascade)
+  raw_material RawMaterial     @relation(fields: [raw_material_id], references: [id], onDelete: Cascade)
+  batch        InventoryBatch? @relation(fields: [batch_id], references: [id])
+  order        Order?          @relation(fields: [order_id], references: [id])
+  order_item   OrderItem?      @relation(fields: [order_item_id], references: [id])
+  purchase     Purchase?       @relation(fields: [purchase_id], references: [id])
+  actor_staff  StaffUser?      @relation("StockMovementActor", fields: [actor_staff_id], references: [id])
+
+  @@index([restaurant_id, created_at])
+  @@index([raw_material_id, created_at])
+  @@index([order_id])
+  @@map("stock_movements")
 }

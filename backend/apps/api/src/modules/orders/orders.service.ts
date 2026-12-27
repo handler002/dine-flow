@@ -43,6 +43,10 @@ import {
   evaluateStoreAvailability,
   getZonedClock,
 } from '../../utils/store-status.js';
+import {
+  deductOrderRecipesInTx,
+  restoreOrderRecipesInTx,
+} from '../inventory/inventory.fifo.js';
 
 const UNDO_WINDOW_MS = 30 * 1000; // 30 seconds
 const COUNTER_TAKEAWAY_EXPIRY_MS = 30 * 60 * 1000; // 30 minutes
@@ -787,6 +791,18 @@ export async function placeOrder(
       },
     });
 
+    if (orderStatus === OrderStatus.SENT_TO_KITCHEN) {
+      const recipeStockChanges = await deductOrderRecipesInTx(
+        tx,
+        restaurantId,
+        order.id,
+        actorStaff?.id ?? null
+      );
+      if (recipeStockChanges.length > 0) {
+        stockChanges = [...stockChanges, ...recipeStockChanges];
+      }
+    }
+
     let gatewayOrder: {
       payment_id: string;
       gateway_order_id: string;
@@ -900,6 +916,16 @@ export async function approveWaitingOrder(
       restaurantId,
       order.items.map((i) => ({ menuItemId: i.menu_item_id, quantity: i.quantity }))
     );
+
+    const recipeStockChanges = await deductOrderRecipesInTx(
+      tx,
+      restaurantId,
+      order.id,
+      staffId
+    );
+    if (recipeStockChanges.length > 0) {
+      stockChanges = [...stockChanges, ...recipeStockChanges];
+    }
 
     let joinCodePlain: string | null = null;
     if (
@@ -1077,6 +1103,16 @@ export async function confirmTakeawayCounterPayment(
       restaurantId,
       order.items.map((i) => ({ menuItemId: i.menu_item_id, quantity: i.quantity }))
     );
+
+    const takeawayRecipeChanges = await deductOrderRecipesInTx(
+      tx,
+      restaurantId,
+      order.id,
+      staffId
+    );
+    if (takeawayRecipeChanges.length > 0) {
+      stockChanges = [...stockChanges, ...takeawayRecipeChanges];
+    }
 
     const taxCalc = computeGroupedTaxBreakdown(
       order.items,
@@ -1291,6 +1327,13 @@ export async function cancelOrderByGuest(
             quantity: i.quantity,
           }))
         );
+        await restoreOrderRecipesInTx(
+          tx,
+          order.restaurant_id,
+          order.id,
+          'RESTORE',
+          reason ?? 'Cancelled by guest before cooking'
+        );
       }
 
       const updatedOrder = await tx.order.update({
@@ -1418,6 +1461,23 @@ export async function resolveGuestCancelRequest(
           menuItemId: i.menu_item_id,
           quantity: i.quantity,
         }))
+      );
+      await restoreOrderRecipesInTx(
+        tx,
+        restaurantId,
+        order.id,
+        'RESTORE',
+        reasonNote ?? order.cancel_request_reason ?? 'Approved pre-cooking cancellation',
+        managerId
+      );
+    } else if (order.status === OrderStatus.COOKING) {
+      await restoreOrderRecipesInTx(
+        tx,
+        restaurantId,
+        order.id,
+        'WASTAGE',
+        reasonNote ?? order.cancel_request_reason ?? 'Approved cancellation after cooking started',
+        managerId
       );
     }
 

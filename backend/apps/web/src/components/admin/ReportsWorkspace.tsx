@@ -69,6 +69,10 @@ interface MenuPerfPayload {
     quantity_sold: number;
     gross_revenue_minor: number;
     revenue_share_percent: number;
+    unit_cogs_minor?: number | null;
+    total_cogs_minor?: number | null;
+    gross_profit_minor?: number | null;
+    margin_percent?: number | null;
   }>;
 }
 
@@ -475,6 +479,8 @@ export function ReportsWorkspace({
                     <th className="px-4 py-3">Dietary</th>
                     <th className="px-4 py-3 text-right">Qty Sold</th>
                     <th className="px-4 py-3 text-right">Revenue</th>
+                    <th className="px-4 py-3 text-right">COGS</th>
+                    <th className="px-4 py-3 text-right">Margin</th>
                     <th className="px-4 py-3 text-right">Share %</th>
                   </tr>
                 </thead>
@@ -482,7 +488,7 @@ export function ReportsWorkspace({
                   {!menuPerf?.items.length ? (
                     <tr>
                       <td
-                        colSpan={6}
+                        colSpan={8}
                         className="px-4 py-8 text-center text-sm text-slate-500"
                       >
                         No item sales found for the selected range.
@@ -509,6 +515,18 @@ export function ReportsWorkspace({
                         </td>
                         <td className="px-4 py-3 text-right font-bold">
                           {formatMoney(item.gross_revenue_minor, currency)}
+                        </td>
+                        <td className="px-4 py-3 text-right text-slate-600">
+                          {item.total_cogs_minor !== null &&
+                          item.total_cogs_minor !== undefined
+                            ? formatMoney(item.total_cogs_minor, currency)
+                            : '—'}
+                        </td>
+                        <td className="px-4 py-3 text-right font-semibold text-emerald-700">
+                          {item.margin_percent !== null &&
+                          item.margin_percent !== undefined
+                            ? `${item.margin_percent}%`
+                            : '—'}
                         </td>
                         <td className="px-4 py-3 text-right text-slate-600">
                           {item.revenue_share_percent}%
