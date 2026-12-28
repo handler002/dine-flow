@@ -80,6 +80,43 @@ export function buildPasswordResetEmailContent(params: {
 export async function sendEmail(
   input: SendEmailInput
 ): Promise<SendEmailResult> {
+  if (env.RESEND_API_KEY) {
+    try {
+      const fromAddress =
+        env.EMAIL_FROM &&
+        !/@(gmail|yahoo|outlook|hotmail|live)\./i.test(env.EMAIL_FROM)
+          ? env.EMAIL_FROM
+          : 'DineFlow <onboarding@resend.dev>';
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${env.RESEND_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromAddress,
+          to: [input.to],
+          subject: input.subject,
+          html: input.html,
+          text: input.text,
+        }),
+      });
+
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        const message = `Resend HTTP ${res.status}: ${errBody}`;
+        console.error(`[Email] ${message}`);
+        return { sent: false, provider: 'resend', error: message };
+      }
+
+      return { sent: true, provider: 'resend' };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Resend network error';
+      console.error(`[Email] Resend send failed: ${message}`);
+      return { sent: false, provider: 'resend', error: message };
+    }
+  }
+
   if (env.SMTP_USER && env.SMTP_PASS) {
     try {
       const port = env.SMTP_PORT || 465;
@@ -112,39 +149,6 @@ export async function sendEmail(
       const message = err instanceof Error ? err.message : 'SMTP error';
       console.error(`[Email] SMTP send failed: ${message}`);
       return { sent: false, provider: 'smtp', error: message };
-    }
-  }
-
-  if (env.RESEND_API_KEY) {
-    try {
-      const fromAddress = env.EMAIL_FROM || 'DineFlow <onboarding@resend.dev>';
-      const res = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${env.RESEND_API_KEY}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: fromAddress,
-          to: [input.to],
-          subject: input.subject,
-          html: input.html,
-          text: input.text,
-        }),
-      });
-
-      if (!res.ok) {
-        const errBody = await res.text().catch(() => '');
-        const message = `Resend HTTP ${res.status}: ${errBody}`;
-        console.error(`[Email] ${message}`);
-        return { sent: false, provider: 'resend', error: message };
-      }
-
-      return { sent: true, provider: 'resend' };
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Resend network error';
-      console.error(`[Email] Resend send failed: ${message}`);
-      return { sent: false, provider: 'resend', error: message };
     }
   }
 
