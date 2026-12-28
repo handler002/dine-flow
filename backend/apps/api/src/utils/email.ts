@@ -87,9 +87,12 @@ export async function sendEmail(
         host: env.SMTP_HOST || 'smtp.gmail.com',
         port,
         secure: port === 465,
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
         auth: {
-          user: env.SMTP_USER,
-          pass: env.SMTP_PASS,
+          user: env.SMTP_USER.trim(),
+          pass: env.SMTP_PASS.replace(/\s+/g, ''),
         },
       });
 

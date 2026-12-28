@@ -5,13 +5,14 @@ import { usePathname, useRouter } from 'next/navigation';
 import { AdminSidebar } from '@/components/ui';
 import { getAdminSession, type StoredAdminSession } from '@/lib/admin-auth';
 
-const STANDALONE_ADMIN_ROUTES = [
+const PUBLIC_ADMIN_ROUTES = [
   '/admin/login',
   '/admin/register',
-  '/admin/onboarding',
   '/admin/forgot-password',
   '/admin/reset-password',
 ];
+
+const STANDALONE_ADMIN_ROUTES = [...PUBLIC_ADMIN_ROUTES, '/admin/onboarding'];
 
 export default function AdminLayout({
   children,
@@ -23,6 +24,9 @@ export default function AdminLayout({
   const [session, setSession] = useState<StoredAdminSession | null>(null);
   const [checked, setChecked] = useState(false);
 
+  const isPublicRoute = PUBLIC_ADMIN_ROUTES.some((route) =>
+    pathname.startsWith(route)
+  );
   const isStandalone = STANDALONE_ADMIN_ROUTES.some((route) =>
     pathname.startsWith(route)
   );
@@ -32,7 +36,7 @@ export default function AdminLayout({
     setSession(current);
     setChecked(true);
 
-    if (!current && !pathname.startsWith('/admin/login') && !pathname.startsWith('/admin/register')) {
+    if (!current && !isPublicRoute) {
       router.replace('/admin/login');
       return;
     }
@@ -40,11 +44,12 @@ export default function AdminLayout({
     if (
       current &&
       !current.onboardingCompleted &&
-      !pathname.startsWith('/admin/onboarding')
+      !pathname.startsWith('/admin/onboarding') &&
+      !isPublicRoute
     ) {
       router.replace('/admin/onboarding');
     }
-  }, [pathname, router]);
+  }, [pathname, router, isPublicRoute]);
 
   if (isStandalone) {
     return <>{children}</>;
