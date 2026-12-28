@@ -61,6 +61,13 @@ export function createApp() {
     })
   );
 
+  app.get('/api/v1/ping', (_req, res) => {
+    res.status(200).json({
+      ok: true,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
   app.get('/api/v1/health', async (_req, res) => {
     try {
       await prisma.$queryRaw`SELECT 1`;
