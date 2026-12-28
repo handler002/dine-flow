@@ -3,6 +3,7 @@ import { Role } from '@prisma/client';
 import { Server as SocketIOServer, type Socket } from 'socket.io';
 import { env } from '../config/env.js';
 import { prisma } from '../config/prisma.js';
+import { resolveActiveStaffContext } from '../middleware/auth.js';
 import {
   type GuestSessionJwtPayload,
   type StaffJwtPayload,
@@ -61,45 +62,31 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
             decoded.token_kind === 'STAFF_PORTAL' ||
             decoded.token_kind === 'STAFF_PIN_SESSION'
           ) {
-            const staff = await prisma.staffUser.findUnique({
-              where: { id: decoded.sub },
-              select: {
-                id: true,
-                restaurant_id: true,
-                role: true,
-                assigned_station_ids: true,
-                is_active: true,
-              },
-            });
+            const staff = await resolveActiveStaffContext(decoded);
+            (socket.data as SocketContext) = {
+              kind: 'STAFF',
+              restaurantId: staff.restaurant_id,
+            };
 
-            if (staff && staff.is_active) {
-              (socket.data as SocketContext) = {
-                kind: 'STAFF',
-                restaurantId: staff.restaurant_id,
-              };
-
-              if (
-                staff.role === Role.OWNER ||
-                staff.role === Role.MANAGER ||
-                staff.role === Role.WAITER_CASHIER
-              ) {
-                await socket.join(`restaurant:${staff.restaurant_id}:staff`);
-              }
-
-              await socket.join(`restaurant:${staff.restaurant_id}:kds`);
-              if (Array.isArray(staff.assigned_station_ids)) {
-                for (const stationId of staff.assigned_station_ids) {
-                  if (typeof stationId === 'string') {
-                    await socket.join(
-                      `restaurant:${staff.restaurant_id}:kds:${stationId}`
-                    );
-                  }
-                }
-              }
-
-              next();
-              return;
+            if (
+              staff.role === Role.OWNER ||
+              staff.role === Role.MANAGER ||
+              staff.role === Role.WAITER_CASHIER
+            ) {
+              await socket.join(`restaurant:${staff.restaurant_id}:staff`);
             }
+
+            await socket.join(`restaurant:${staff.restaurant_id}:kds`);
+            if (Array.isArray(staff.assigned_station_ids)) {
+              for (const stationId of staff.assigned_station_ids) {
+                await socket.join(
+                  `restaurant:${staff.restaurant_id}:kds:${stationId}`
+                );
+              }
+            }
+
+            next();
+            return;
           }
         } catch {
           // Fall through to check takeaway / public menu listener

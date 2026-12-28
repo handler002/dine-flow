@@ -43,7 +43,7 @@ export function signStaffPortalToken(payload: {
       token_kind: 'STAFF_PORTAL',
     } satisfies StaffJwtPayload,
     env.JWT_SECRET,
-    { expiresIn: '24h' }
+    { algorithm: 'HS256', expiresIn: '24h' }
   );
 }
 
@@ -62,7 +62,7 @@ export function signStaffPinSessionToken(payload: {
       token_kind: 'STAFF_PIN_SESSION',
     } satisfies StaffJwtPayload,
     env.JWT_SECRET,
-    { expiresIn: '4h' }
+    { algorithm: 'HS256', expiresIn: '4h' }
   );
 }
 
@@ -79,7 +79,7 @@ export function signManagerOverrideToken(payload: {
       token_kind: 'MANAGER_OVERRIDE',
     } satisfies ManagerOverrideJwtPayload,
     env.JWT_SECRET,
-    { expiresIn: '2m' }
+    { algorithm: 'HS256', expiresIn: '2m' }
   );
 }
 
@@ -96,10 +96,10 @@ export function signGuestSessionToken(payload: {
       token_kind: 'GUEST_SESSION',
     } satisfies GuestSessionJwtPayload,
     env.JWT_SECRET,
-    { expiresIn: '12h' }
+    { algorithm: 'HS256', expiresIn: '12h' }
   );
 }
 
 export function verifyJwt<T extends object>(token: string): T {
-  return jwt.verify(token, env.JWT_SECRET) as T;
+  return jwt.verify(token, env.JWT_SECRET, { algorithms: ['HS256'] }) as T;
 }

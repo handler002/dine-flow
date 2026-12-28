@@ -21,12 +21,30 @@ const ADMIN_SESSION_KEY = 'dineflow_admin_session';
 const DEVICE_TOKEN_KEY = 'dineflow_registered_device_token';
 const DEVICE_META_KEY = 'dineflow_registered_device_meta';
 
+function isJwtExpired(token: string): boolean {
+  try {
+    const part = token.split('.')[1];
+    if (!part) return false;
+    const base64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const json = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='));
+    const payload = JSON.parse(json) as { exp?: unknown };
+    return typeof payload.exp === 'number' && Date.now() >= payload.exp * 1000;
+  } catch {
+    return false;
+  }
+}
+
 export function getAdminSession(): StoredAdminSession | null {
   if (typeof window === 'undefined') return null;
   const raw = window.localStorage.getItem(ADMIN_SESSION_KEY);
   if (!raw) return null;
   try {
-    return JSON.parse(raw) as StoredAdminSession;
+    const parsed = JSON.parse(raw) as StoredAdminSession;
+    if (!parsed?.accessToken || isJwtExpired(parsed.accessToken)) {
+      window.localStorage.removeItem(ADMIN_SESSION_KEY);
+      return null;
+    }
+    return parsed;
   } catch {
     return null;
   }

@@ -25,6 +25,63 @@ function toStringArray(value: unknown): string[] | null {
   return value.filter((item): item is string => typeof item === 'string');
 }
 
+/**
+ * Resolves and verifies active staff + restaurant isolation + active terminal device
+ * (when token_kind is STAFF_PIN_SESSION) on every authenticated request or socket join.
+ */
+export async function resolveActiveStaffContext(payload: StaffJwtPayload) {
+  const staff = await prisma.staffUser.findUnique({
+    where: { id: payload.sub },
+    select: {
+      id: true,
+      restaurant_id: true,
+      role: true,
+      full_name: true,
+      assigned_station_ids: true,
+      assigned_floor_ids: true,
+      is_active: true,
+    },
+  });
+
+  if (!staff || !staff.is_active || staff.restaurant_id !== payload.restaurant_id) {
+    throw new AppError(
+      401,
+      ApiErrorCode.UNAUTHORIZED,
+      'Staff account is inactive or no longer exists.'
+    );
+  }
+
+  if (payload.token_kind === 'STAFF_PIN_SESSION') {
+    if (!payload.device_id) {
+      throw new AppError(
+        401,
+        ApiErrorCode.UNAUTHORIZED,
+        'Terminal device binding is missing from session token.'
+      );
+    }
+    const device = await prisma.registeredDevice.findUnique({
+      where: { id: payload.device_id },
+      select: { is_active: true, restaurant_id: true },
+    });
+    if (!device || !device.is_active || device.restaurant_id !== staff.restaurant_id) {
+      throw new AppError(
+        401,
+        ApiErrorCode.UNAUTHORIZED,
+        'Store terminal session has been revoked. Please re-register and unlock again.'
+      );
+    }
+  }
+
+  return {
+    id: staff.id,
+    restaurant_id: staff.restaurant_id,
+    role: staff.role,
+    full_name: staff.full_name,
+    assigned_station_ids: toStringArray(staff.assigned_station_ids),
+    assigned_floor_ids: toStringArray(staff.assigned_floor_ids),
+  };
+}
+
 export function requireAuth(allowedRoles?: readonly Role[]) {
   return async (
     req: Request,
@@ -63,28 +120,9 @@ export function requireAuth(allowedRoles?: readonly Role[]) {
         );
       }
 
-      const staff = await prisma.staffUser.findUnique({
-        where: { id: payload.sub },
-        select: {
-          id: true,
-          restaurant_id: true,
-          role: true,
-          full_name: true,
-          assigned_station_ids: true,
-          assigned_floor_ids: true,
-          is_active: true,
-        },
-      });
+      const activeStaff = await resolveActiveStaffContext(payload);
 
-      if (!staff || !staff.is_active) {
-        throw new AppError(
-          401,
-          ApiErrorCode.UNAUTHORIZED,
-          'Staff account is inactive or no longer exists.'
-        );
-      }
-
-      if (allowedRoles && !allowedRoles.includes(staff.role)) {
+      if (allowedRoles && !allowedRoles.includes(activeStaff.role)) {
         throw new AppError(
           403,
           ApiErrorCode.FORBIDDEN,
@@ -92,14 +130,7 @@ export function requireAuth(allowedRoles?: readonly Role[]) {
         );
       }
 
-      req.staff = {
-        id: staff.id,
-        restaurant_id: staff.restaurant_id,
-        role: staff.role,
-        full_name: staff.full_name,
-        assigned_station_ids: toStringArray(staff.assigned_station_ids),
-        assigned_floor_ids: toStringArray(staff.assigned_floor_ids),
-      };
+      req.staff = activeStaff;
 
       next();
     } catch (err) {
@@ -150,28 +181,10 @@ export async function optionalStaffAuth(
       return;
     }
 
-    const staff = await prisma.staffUser.findUnique({
-      where: { id: payload.sub },
-      select: {
-        id: true,
-        restaurant_id: true,
-        role: true,
-        full_name: true,
-        assigned_station_ids: true,
-        assigned_floor_ids: true,
-        is_active: true,
-      },
-    });
-
-    if (staff && staff.is_active) {
-      req.staff = {
-        id: staff.id,
-        restaurant_id: staff.restaurant_id,
-        role: staff.role,
-        full_name: staff.full_name,
-        assigned_station_ids: toStringArray(staff.assigned_station_ids),
-        assigned_floor_ids: toStringArray(staff.assigned_floor_ids),
-      };
+    try {
+      req.staff = await resolveActiveStaffContext(payload);
+    } catch {
+      // Optional auth ignores inactive/revoked tokens cleanly
     }
 
     next();
@@ -226,35 +239,7 @@ export async function requireGuestOrStaff(
       decoded.token_kind === 'STAFF_PORTAL' ||
       decoded.token_kind === 'STAFF_PIN_SESSION'
     ) {
-      const staff = await prisma.staffUser.findUnique({
-        where: { id: decoded.sub },
-        select: {
-          id: true,
-          restaurant_id: true,
-          role: true,
-          full_name: true,
-          assigned_station_ids: true,
-          assigned_floor_ids: true,
-          is_active: true,
-        },
-      });
-
-      if (!staff || !staff.is_active) {
-        throw new AppError(
-          401,
-          ApiErrorCode.UNAUTHORIZED,
-          'Staff account is inactive.'
-        );
-      }
-
-      req.staff = {
-        id: staff.id,
-        restaurant_id: staff.restaurant_id,
-        role: staff.role,
-        full_name: staff.full_name,
-        assigned_station_ids: toStringArray(staff.assigned_station_ids),
-        assigned_floor_ids: toStringArray(staff.assigned_floor_ids),
-      };
+      req.staff = await resolveActiveStaffContext(decoded);
       next();
       return;
     }

@@ -1,4 +1,5 @@
 import type { ApiErrorPayload } from '@food-platform/shared';
+import { clearAdminSession, getAdminSession } from './admin-auth';
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, '') || 'http://localhost:4000';
@@ -70,6 +71,25 @@ export async function apiRequest<TResponse>(
   }
 
   if (!response.ok) {
+    if (
+      response.status === 401 &&
+      bearerToken &&
+      typeof window !== 'undefined'
+    ) {
+      const currentAdmin = getAdminSession();
+      if (currentAdmin && currentAdmin.accessToken === bearerToken) {
+        clearAdminSession();
+        const pathNow = window.location.pathname;
+        if (
+          pathNow.startsWith('/admin') &&
+          !pathNow.startsWith('/admin/login') &&
+          !pathNow.startsWith('/admin/register')
+        ) {
+          window.location.assign('/admin/login');
+        }
+      }
+    }
+
     const errPayload = parsed as ApiErrorPayload | null;
     const code = errPayload?.error?.code ?? 'REQUEST_FAILED';
     const message =
