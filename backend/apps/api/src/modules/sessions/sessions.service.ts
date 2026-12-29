@@ -1,6 +1,7 @@
 import { ApiErrorCode, type ServiceRequestType } from '@food-platform/shared';
 import {
   CancelRequestStatus,
+  OrderItemKitchenStatus,
   OrderStatus,
   OrderType,
   ServiceRequestStatus,
@@ -360,7 +361,10 @@ export async function getStaffFloorOverview(restaurantId: string) {
         status: OrderStatus.WAITING_CONFIRMATION,
       },
       include: {
-        items: { include: { modifiers: true } },
+        items: {
+          where: { kitchen_status: { not: OrderItemKitchenStatus.VOIDED } },
+          include: { modifiers: true },
+        },
         table_session: {
           include: {
             tables: {

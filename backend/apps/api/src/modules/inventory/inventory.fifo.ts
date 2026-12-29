@@ -1,5 +1,5 @@
 import { computeStockValuationMinor } from '@food-platform/shared';
-import { Prisma, StockMovementType } from '@prisma/client';
+import { OrderItemKitchenStatus, Prisma, StockMovementType } from '@prisma/client';
 import { menuCache } from '../../utils/menu-cache.js';
 
 export interface StockChangeNotice {
@@ -200,7 +200,10 @@ export async function deductOrderRecipesInTx(
   actorStaffId?: string | null
 ): Promise<StockChangeNotice[]> {
   const orderItems = await tx.orderItem.findMany({
-    where: { order_id: orderId },
+    where: {
+      order_id: orderId,
+      kitchen_status: { not: OrderItemKitchenStatus.VOIDED },
+    },
     include: { modifiers: true },
   });
   if (orderItems.length === 0) return [];

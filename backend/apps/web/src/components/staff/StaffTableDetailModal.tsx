@@ -76,7 +76,12 @@ export interface EmptyTableOption {
 type OverrideAction =
   | { kind: 'VOID_ITEM'; orderId: string; itemId: string; itemName: string }
   | { kind: 'DISCOUNT'; discountType: DiscountType; discountValue: number }
-  | { kind: 'WRITE_OFF' };
+  | { kind: 'WRITE_OFF' }
+  | {
+      kind: 'UNPAID_TAB_VERBAL';
+      items: Array<{ menuItemId: string; quantity: number }>;
+      note: string | null;
+    };
 
 export function StaffTableDetailModal({
   sessionId,
@@ -198,7 +203,7 @@ export function StaffTableDetailModal({
     }
   };
 
-  const submitVerbalOrder = async () => {
+  const submitVerbalOrder = async (overrideToken?: string) => {
     if (!session) return;
     const entries = Object.entries(verbalCart).filter(([, qty]) => qty > 0);
     if (entries.length === 0) return;
@@ -213,6 +218,7 @@ export function StaffTableDetailModal({
       await apiRequest('/api/v1/orders', {
         method: 'POST',
         bearerToken: staffSessionToken,
+        overrideToken,
         body: {
           order_type: OrderType.DINE_IN,
           table_session_id: session.id,
@@ -231,6 +237,21 @@ export function StaffTableDetailModal({
       await loadSession();
       onChanged('Verbal order added and fired straight to Kitchen KDS!');
     } catch (err) {
+      if (
+        err instanceof ApiClientError &&
+        err.code === 'UNPAID_TAB_LIMIT_EXCEEDED' &&
+        !overrideToken
+      ) {
+        setOverrideAction({
+          kind: 'UNPAID_TAB_VERBAL',
+          items: entries.map(([menuItemId, quantity]) => ({
+            menuItemId,
+            quantity,
+          })),
+          note: verbalNote.trim() || null,
+        });
+        return;
+      }
       setError(
         err instanceof ApiClientError
           ? err.message
@@ -332,6 +353,8 @@ export function StaffTableDetailModal({
       });
       onClose();
       onChanged('Table written off & closed (Audit Logged).');
+    } else if (overrideAction.kind === 'UNPAID_TAB_VERBAL') {
+      await submitVerbalOrder(overrideToken);
     }
   };
 
@@ -871,7 +894,7 @@ export function StaffTableDetailModal({
                   <Button
                     isLoading={busy}
                     disabled={Object.values(verbalCart).every((q) => q === 0)}
-                    onClick={submitVerbalOrder}
+                    onClick={() => void submitVerbalOrder()}
                   >
                     Send Verbal Order to Kitchen
                   </Button>
@@ -969,7 +992,9 @@ export function StaffTableDetailModal({
             ? `Void "${overrideAction.itemName}"`
             : overrideAction?.kind === 'DISCOUNT'
               ? 'Authorize Manual Discount'
-              : 'Write-Off Unpaid Table'
+              : overrideAction?.kind === 'UNPAID_TAB_VERBAL'
+                ? 'Override Unpaid Tab Cap'
+                : 'Write-Off Unpaid Table'
         }
         staffToken={staffSessionToken}
         allowedReasons={

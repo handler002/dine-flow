@@ -58,7 +58,8 @@ function generateFourDigitJoinCode(): string {
 
 export async function placeOrder(
   input: CreateOrderInput,
-  actorStaff?: { id: string; restaurant_id: string }
+  actorStaff?: { id: string; restaurant_id: string },
+  options?: { allowUnpaidTabOverride?: boolean }
 ) {
   // 1. Idempotency check BEFORE opening heavy writes
   const existingByAttempt = await prisma.order.findUnique({
@@ -674,6 +675,7 @@ export async function placeOrder(
             }
 
             if (
+              !options?.allowUnpaidTabOverride &&
               restaurant.max_unpaid_tab_minor > 0 &&
               targetSession.final_total_minor + orderGrandTotalMinor >
                 restaurant.max_unpaid_tab_minor
@@ -911,10 +913,21 @@ export async function approveWaitingOrder(
       );
     }
 
+    const activeItems = order.items.filter(
+      (i) => i.kitchen_status !== OrderItemKitchenStatus.VOIDED
+    );
+    if (activeItems.length === 0) {
+      throw new AppError(
+        409,
+        ApiErrorCode.INVALID_STATE_TRANSITION,
+        'Order has no remaining active items. Please reject it instead.'
+      );
+    }
+
     stockChanges = await deductCountableStockInTx(
       tx,
       restaurantId,
-      order.items.map((i) => ({ menuItemId: i.menu_item_id, quantity: i.quantity }))
+      activeItems.map((i) => ({ menuItemId: i.menu_item_id, quantity: i.quantity }))
     );
 
     const recipeStockChanges = await deductOrderRecipesInTx(
@@ -1098,10 +1111,21 @@ export async function confirmTakeawayCounterPayment(
       );
     }
 
+    const activeItems = order.items.filter(
+      (i) => i.kitchen_status !== OrderItemKitchenStatus.VOIDED
+    );
+    if (activeItems.length === 0) {
+      throw new AppError(
+        409,
+        ApiErrorCode.INVALID_STATE_TRANSITION,
+        'Order has no remaining active items. Please reject it instead.'
+      );
+    }
+
     stockChanges = await deductCountableStockInTx(
       tx,
       restaurantId,
-      order.items.map((i) => ({ menuItemId: i.menu_item_id, quantity: i.quantity }))
+      activeItems.map((i) => ({ menuItemId: i.menu_item_id, quantity: i.quantity }))
     );
 
     const takeawayRecipeChanges = await deductOrderRecipesInTx(
@@ -1531,4 +1555,124 @@ export async function resolveGuestCancelRequest(
   }
 
   return { order: updated };
+}
+
+export async function removePendingOrderItem(
+  restaurantId: string,
+  staffId: string,
+  orderId: string,
+  itemId: string,
+  reason?: string
+) {
+  const result = await prisma.$transaction(async (tx) => {
+    const order = await tx.order.findFirst({
+      where: { id: orderId, restaurant_id: restaurantId },
+      include: {
+        items: true,
+        restaurant: {
+          select: {
+            tax_inclusive_pricing: true,
+            tax_slabs: {
+              where: { is_active: true },
+              include: { components: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!order) {
+      throw new AppError(404, ApiErrorCode.NOT_FOUND, 'Order not found.');
+    }
+
+    if (order.status !== OrderStatus.WAITING_CONFIRMATION) {
+      throw new AppError(
+        409,
+        ApiErrorCode.INVALID_STATE_TRANSITION,
+        'Only waiting approval orders can drop individual out-of-stock items here. Use Void Item for approved orders.'
+      );
+    }
+
+    const activeItems = order.items.filter(
+      (i) => i.kitchen_status !== OrderItemKitchenStatus.VOIDED
+    );
+    const targetItem = activeItems.find((i) => i.id === itemId);
+    if (!targetItem) {
+      throw new AppError(
+        404,
+        ApiErrorCode.NOT_FOUND,
+        'Active item not found on this pending order.'
+      );
+    }
+
+    if (activeItems.length <= 1) {
+      throw new AppError(
+        409,
+        ApiErrorCode.INVALID_STATE_TRANSITION,
+        'Cannot remove the only remaining item. Please reject the order instead.'
+      );
+    }
+
+    const noteText = reason?.trim() || 'Out of stock';
+    await tx.orderItem.update({
+      where: { id: targetItem.id },
+      data: {
+        kitchen_status: OrderItemKitchenStatus.VOIDED,
+        void_reason: noteText,
+        voided_by_staff_id: staffId,
+      },
+    });
+
+    const remainingItems = activeItems.filter((i) => i.id !== targetItem.id);
+    const calc = computeGroupedTaxBreakdown(
+      remainingItems,
+      order.restaurant.tax_slabs,
+      order.restaurant.tax_inclusive_pricing,
+      0
+    );
+
+    const updatedOrder = await tx.order.update({
+      where: { id: order.id },
+      data: {
+        subtotal_minor: calc.subtotalExclTaxMinor,
+        tax_total_minor: calc.taxTotalMinor,
+        grand_total_minor: calc.finalTotalMinor,
+      },
+      include: {
+        items: {
+          where: { kitchen_status: { not: OrderItemKitchenStatus.VOIDED } },
+          include: { modifiers: true },
+        },
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        restaurant_id: restaurantId,
+        actor_type: AuditActorType.STAFF,
+        actor_staff_id: staffId,
+        entity_type: AuditEntityType.ORDER_ITEM,
+        entity_id: targetItem.id,
+        action_type: AuditActionType.ORDER_CANCEL,
+        reason_code: AuditReasonCode.OUT_OF_STOCK,
+        reason_note: `${targetItem.item_name_snapshot}: ${noteText}`,
+        monetary_impact_minor: targetItem.line_total_minor,
+      },
+    });
+
+    if (order.table_session_id) {
+      await recomputeTableSessionTotals(tx, order.table_session_id);
+    }
+
+    return updatedOrder;
+  });
+
+  if (result.table_session_id) {
+    realtimeBus.publish('session:updated', {
+      restaurantId,
+      tableSessionId: result.table_session_id,
+    });
+  }
+
+  return { order: result };
 }

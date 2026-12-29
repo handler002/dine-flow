@@ -14,6 +14,7 @@ import {
   ShieldBan,
   TabletSmartphone,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -139,6 +140,7 @@ export default function StaffTabletPage() {
   const [takeawayMethods, setTakeawayMethods] = useState<
     Record<string, PaymentMethod>
   >({});
+  const [soundEnabled, setSoundEnabled] = useState(true);
 
   // Reject confirmation modal & Table Detail Drawer
   const [rejectTarget, setRejectTarget] = useState<{
@@ -216,7 +218,7 @@ export default function StaffTabletPage() {
         res.pending_counter_takeaways.length +
         res.pending_service_requests.length;
 
-      if (nextCount > prevInboxCountRef.current) {
+      if (nextCount > prevInboxCountRef.current && soundEnabled) {
         playOrderChime();
       }
       prevInboxCountRef.current = nextCount;
@@ -234,7 +236,7 @@ export default function StaffTabletPage() {
     } finally {
       setFloorLoading(false);
     }
-  }, [activeStaff]);
+  }, [activeStaff, soundEnabled]);
 
   useEffect(() => {
     if (!activeStaff) return;
@@ -244,7 +246,7 @@ export default function StaffTabletPage() {
       token: activeStaff.staffSessionToken,
     });
     const refreshAndChime = () => {
-      playOrderChime();
+      if (soundEnabled) playOrderChime();
       void fetchOverview();
     };
 
@@ -260,7 +262,23 @@ export default function StaffTabletPage() {
       socket.disconnect();
       clearInterval(pollTimer);
     };
-  }, [activeStaff, fetchOverview]);
+  }, [activeStaff, fetchOverview, soundEnabled]);
+
+  const hasPendingInboxAlerts = Boolean(
+    overview &&
+      (overview.pending_approval_orders.length > 0 ||
+        overview.pending_counter_takeaways.length > 0 ||
+        overview.pending_service_requests.length > 0 ||
+        overview.pending_cancel_requests.length > 0)
+  );
+
+  useEffect(() => {
+    if (!activeStaff || !soundEnabled || !hasPendingInboxAlerts) return;
+    const chimeTimer = setInterval(() => {
+      playOrderChime();
+    }, 15000);
+    return () => clearInterval(chimeTimer);
+  }, [activeStaff, soundEnabled, hasPendingInboxAlerts]);
 
   const handleQuickRegisterTablet = async () => {
     const admin = getAdminSession();
@@ -385,7 +403,39 @@ export default function StaffTabletPage() {
       );
       await fetchOverview();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : 'Reject failed.');
+      setError(
+        err instanceof ApiClientError ? err.message : 'Reject failed.'
+      );
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleDropPendingItem = async (
+    orderId: string,
+    itemId: string,
+    itemName: string
+  ) => {
+    if (!activeStaff) return;
+    setActionBusyId(itemId);
+    setError(null);
+    try {
+      await apiRequest(
+        `/api/v1/staff/orders/${orderId}/items/${itemId}/remove-unavailable`,
+        {
+          method: 'POST',
+          bearerToken: activeStaff.staffSessionToken,
+          body: { reason: 'Out of stock' },
+        }
+      );
+      setBanner(`Dropped unavailable item "${itemName}" from pending order.`);
+      await fetchOverview();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : 'Could not drop out-of-stock item.'
+      );
     } finally {
       setActionBusyId(null);
     }
@@ -591,9 +641,26 @@ export default function StaffTabletPage() {
             <Badge variant="neutral">
               {activeStaff.staff.role.replaceAll('_', ' ')}
             </Badge>
-            <span className="hidden items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 sm:inline-flex">
-              <Volume2 className="h-3.5 w-3.5" /> Chimes Active
-            </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (!soundEnabled) unlockAudioChime();
+                setSoundEnabled((s) => !s);
+              }}
+              className={[
+                'hidden items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium sm:inline-flex',
+                soundEnabled
+                  ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
+              ].join(' ')}
+            >
+              {soundEnabled ? (
+                <Volume2 className="h-3.5 w-3.5" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5" />
+              )}
+              {soundEnabled ? 'Chimes Active' : 'Muted'}
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -702,25 +769,46 @@ export default function StaffTabletPage() {
                         </span>
                       </div>
 
-                      <ul className="mt-2 space-y-1 text-sm text-slate-700">
+                      <ul className="mt-2 space-y-1.5 text-sm text-slate-700">
                         {order.items.map((item) => (
-                          <li key={item.id}>
-                            <strong>{item.quantity}x</strong>{' '}
-                            {item.item_name_snapshot}
-                            {item.modifiers.length > 0 && (
-                              <span className="text-xs text-slate-500">
-                                {' '}
-                                (
-                                {item.modifiers
-                                  .map((m) => m.option_name_snapshot)
-                                  .join(', ')}
-                                )
-                              </span>
-                            )}
-                            {item.cooking_note && (
-                              <span className="ml-1 rounded bg-amber-200 px-1.5 py-0.5 text-xs font-semibold text-amber-950">
-                                {item.cooking_note}
-                              </span>
+                          <li
+                            key={item.id}
+                            className="flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <div>
+                              <strong>{item.quantity}x</strong>{' '}
+                              {item.item_name_snapshot}
+                              {item.modifiers.length > 0 && (
+                                <span className="text-xs text-slate-500">
+                                  {' '}
+                                  (
+                                  {item.modifiers
+                                    .map((m) => m.option_name_snapshot)
+                                    .join(', ')}
+                                  )
+                                </span>
+                              )}
+                              {item.cooking_note && (
+                                <span className="ml-1 rounded bg-amber-200 px-1.5 py-0.5 text-xs font-semibold text-amber-950">
+                                  {item.cooking_note}
+                                </span>
+                              )}
+                            </div>
+                            {order.items.length > 1 && (
+                              <button
+                                type="button"
+                                disabled={actionBusyId === item.id}
+                                onClick={() =>
+                                  handleDropPendingItem(
+                                    order.id,
+                                    item.id,
+                                    item.item_name_snapshot
+                                  )
+                                }
+                                className="rounded-lg border border-rose-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                              >
+                                Drop (Out of Stock)
+                              </button>
                             )}
                           </li>
                         ))}

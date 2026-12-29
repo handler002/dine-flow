@@ -198,6 +198,18 @@ export default function KdsPage() {
     };
   }, [authToken, fetchTickets, soundEnabled]);
 
+  const hasUnacknowledgedTickets = activeTickets.some(
+    (t) => t.status === OrderStatus.SENT_TO_KITCHEN
+  );
+
+  useEffect(() => {
+    if (!authToken || !soundEnabled || !hasUnacknowledgedTickets) return;
+    const chimeTimer = setInterval(() => {
+      playOrderChime();
+    }, 15000);
+    return () => clearInterval(chimeTimer);
+  }, [authToken, soundEnabled, hasUnacknowledgedTickets]);
+
   const updateOrderStatus = async (
     orderId: string,
     status: 'COOKING' | 'READY' | 'SERVED_OR_PICKED_UP' | 'RECALL'

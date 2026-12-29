@@ -133,6 +133,12 @@ export function DineInSessionTracker({
   const [data, setData] = useState<SessionHubPayload['session'] | null>(null);
   const [loading, setLoading] = useState(true);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [cancelRequestOrder, setCancelRequestOrder] =
+    useState<TrackedOrder | null>(null);
+  const [cancelReasonChoice, setCancelReasonChoice] = useState(
+    'Ordered by mistake'
+  );
+  const [cancelCustomNote, setCancelCustomNote] = useState('');
   const [serviceBusy, setServiceBusy] = useState(false);
   const [serviceCooldownUntil, setServiceCooldownUntil] = useState<number>(0);
   const [serviceNotice, setServiceNotice] = useState<string | null>(null);
@@ -187,7 +193,7 @@ export function DineInSessionTracker({
     };
   }, [fetchHub, guestSessionToken]);
 
-  const handleCancelOrder = async (order: TrackedOrder) => {
+  const handleCancelOrder = async (order: TrackedOrder, reasonText?: string) => {
     const deviceToken = getOrCreateGuestDeviceToken();
     setCancellingId(order.id);
     setError(null);
@@ -196,9 +202,11 @@ export function DineInSessionTracker({
         method: 'POST',
         body: {
           device_token: deviceToken,
-          reason: 'Customer cancelled from table hub',
+          reason: reasonText?.trim() || 'Customer cancelled from table hub',
         },
       });
+      setCancelRequestOrder(null);
+      setCancelCustomNote('');
       await fetchHub();
     } catch (err) {
       setError(
@@ -681,7 +689,11 @@ export function DineInSessionTracker({
                       variant="outline"
                       size="sm"
                       isLoading={cancellingId === order.id}
-                      onClick={() => handleCancelOrder(order)}
+                      onClick={() => {
+                        setCancelReasonChoice('Ordered by mistake');
+                        setCancelCustomNote('');
+                        setCancelRequestOrder(order);
+                      }}
                     >
                       <Clock className="h-3.5 w-3.5 text-amber-600" />
                       Request Cancellation
@@ -798,6 +810,83 @@ export function DineInSessionTracker({
             >
               Pay Online (Test Mode)
             </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Post-Kitchen Cancellation Quick-Reason Modal (Section 7.5 Stage B) */}
+      <Modal
+        open={Boolean(cancelRequestOrder)}
+        onClose={() => setCancelRequestOrder(null)}
+        title="Request Order Cancellation"
+        subtitle={
+          cancelRequestOrder
+            ? `Kitchen may have started Round ${cancelRequestOrder.round_number ?? 1} (${cancelRequestOrder.order_number}). Select a quick reason to alert the waiter/manager.`
+            : undefined
+        }
+        footer={
+          cancelRequestOrder && (
+            <div className="flex justify-end gap-2">
+              <Button
+                variant="outline"
+                onClick={() => setCancelRequestOrder(null)}
+              >
+                Keep Order
+              </Button>
+              <Button
+                variant="danger"
+                isLoading={cancellingId === cancelRequestOrder.id}
+                onClick={() => {
+                  const finalReason = cancelCustomNote.trim()
+                    ? `${cancelReasonChoice} — ${cancelCustomNote.trim()}`
+                    : cancelReasonChoice;
+                  void handleCancelOrder(cancelRequestOrder, finalReason);
+                }}
+              >
+                Send Cancel Request
+              </Button>
+            </div>
+          )
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Quick Reason
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {[
+              'Ordered by mistake',
+              'Taking too long',
+              'Wrong customization / spice note',
+              'Other',
+            ].map((reasonOpt) => (
+              <button
+                key={reasonOpt}
+                type="button"
+                onClick={() => setCancelReasonChoice(reasonOpt)}
+                className={[
+                  'rounded-full border px-3 py-1.5 text-xs font-semibold',
+                  cancelReasonChoice === reasonOpt
+                    ? 'border-rose-500 bg-rose-50 text-rose-700'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50',
+                ].join(' ')}
+              >
+                {reasonOpt}
+              </button>
+            ))}
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Additional Note (Optional)
+            </label>
+            <input
+              type="text"
+              maxLength={140}
+              value={cancelCustomNote}
+              onChange={(e) => setCancelCustomNote(e.target.value)}
+              placeholder="e.g. Meant to order without onion"
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
           </div>
         </div>
       </Modal>

@@ -1,5 +1,5 @@
 import { createOrderSchema } from '@food-platform/shared';
-import { PaymentMethod } from '@prisma/client';
+import { PaymentMethod, Role } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
 import {
@@ -8,12 +8,14 @@ import {
   requireWaiterOrAbove,
 } from '../../middleware/auth.js';
 import { asyncHandler } from '../../utils/async-handler.js';
+import { type ManagerOverrideJwtPayload, verifyJwt } from '../../utils/auth-tokens.js';
 import {
   approveWaitingOrder,
   cancelOrderByGuest,
   confirmTakeawayCounterPayment,
   placeOrder,
   rejectWaitingOrder,
+  removePendingOrderItem,
   resolveGuestCancelRequest,
 } from './orders.service.js';
 
@@ -25,6 +27,10 @@ const guestCancelSchema = z.object({
 const rejectOrderSchema = z.object({
   reason: z.string().trim().max(240).optional(),
   block_device: z.boolean().default(false),
+});
+
+const removeUnavailableItemSchema = z.object({
+  reason: z.string().trim().max(240).optional(),
 });
 
 const confirmCounterPaymentSchema = z.object({
@@ -49,11 +55,37 @@ ordersRouter.post(
   optionalStaffAuth,
   asyncHandler(async (req, res) => {
     const input = createOrderSchema.parse(req.body);
+    let allowUnpaidTabOverride = Boolean(
+      req.staff &&
+        (req.staff.role === Role.OWNER || req.staff.role === Role.MANAGER)
+    );
+
+    if (!allowUnpaidTabOverride && req.staff) {
+      const rawOverride = req.headers['x-override-token'];
+      const overrideToken =
+        typeof rawOverride === 'string' ? rawOverride.trim() : '';
+      if (overrideToken) {
+        try {
+          const payload = verifyJwt<ManagerOverrideJwtPayload>(overrideToken);
+          if (
+            payload.token_kind === 'MANAGER_OVERRIDE' &&
+            payload.restaurant_id === req.staff.restaurant_id &&
+            (payload.role === Role.OWNER || payload.role === Role.MANAGER)
+          ) {
+            allowUnpaidTabOverride = true;
+          }
+        } catch {
+          // Ignore invalid/expired override header on regular order placement
+        }
+      }
+    }
+
     const result = await placeOrder(
       input,
       req.staff
         ? { id: req.staff.id, restaurant_id: req.staff.restaurant_id }
-        : undefined
+        : undefined,
+      { allowUnpaidTabOverride }
     );
     res.status(201).json(result);
   })
@@ -96,6 +128,21 @@ staffOrdersRouter.post(
       req.staff!.id,
       String(req.params.id),
       input
+    );
+    res.status(200).json(result);
+  })
+);
+
+staffOrdersRouter.post(
+  '/orders/:id/items/:itemId/remove-unavailable',
+  asyncHandler(async (req, res) => {
+    const input = removeUnavailableItemSchema.parse(req.body ?? {});
+    const result = await removePendingOrderItem(
+      req.staff!.restaurant_id,
+      req.staff!.id,
+      String(req.params.id),
+      String(req.params.itemId),
+      input.reason
     );
     res.status(200).json(result);
   })
