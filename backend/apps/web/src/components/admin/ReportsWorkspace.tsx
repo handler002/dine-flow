@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Download, Info, RefreshCw, RotateCcw, Star } from 'lucide-react';
+import { Download, Info, Printer, RefreshCw, RotateCcw, Star } from 'lucide-react';
 import { formatMoney } from '@food-platform/shared';
 import { Badge, Button, Modal } from '@/components/ui';
 import { ApiClientError, apiRequest } from '@/lib/api';
@@ -56,6 +56,12 @@ interface SalesPayload {
   invoice_count: number;
   total_revenue_minor: number;
   average_bill_minor: number;
+  hourly_heatmap?: Array<{
+    hour: number;
+    label: string;
+    invoice_count: number;
+    revenue_minor: number;
+  }>;
   top_items: Array<{
     menu_item_id: string;
     name: string;
@@ -105,6 +111,12 @@ interface TaxInvoicesPayload {
     subtotal_minor: number;
     discount_minor: number;
     grand_total_minor: number;
+    tax_breakdown_json?: Array<{
+      name: string;
+      rateBps?: number;
+      amountMinor?: number;
+      amount_minor?: number;
+    }> | null;
     payments: Array<{ method: string; amount_minor: number }>;
     credit_notes?: Array<{
       id: string;
@@ -167,6 +179,30 @@ export function ReportsWorkspace({
   const [activeTab, setActiveTab] = useState<ReportTab>(initialTab);
   const [fromDate, setFromDate] = useState(() => daysAgoIsoDate(0));
   const [toDate, setToDate] = useState(() => todayIsoDate());
+  const [periodPreset, setPeriodPreset] = useState<
+    'TODAY' | 'YESTERDAY' | 'WEEK' | 'MONTH' | 'CUSTOM'
+  >('TODAY');
+
+  const applyPreset = (
+    preset: 'TODAY' | 'YESTERDAY' | 'WEEK' | 'MONTH'
+  ) => {
+    setPeriodPreset(preset);
+    if (preset === 'TODAY') {
+      const today = todayIsoDate();
+      setFromDate(today);
+      setToDate(today);
+    } else if (preset === 'YESTERDAY') {
+      const y = daysAgoIsoDate(1);
+      setFromDate(y);
+      setToDate(y);
+    } else if (preset === 'WEEK') {
+      setFromDate(daysAgoIsoDate(6));
+      setToDate(todayIsoDate());
+    } else if (preset === 'MONTH') {
+      setFromDate(daysAgoIsoDate(29));
+      setToDate(todayIsoDate());
+    }
+  };
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -390,18 +426,45 @@ export function ReportsWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {(['TODAY', 'YESTERDAY', 'WEEK', 'MONTH'] as const).map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => applyPreset(preset)}
+              className={[
+                'rounded-lg border px-2.5 py-1 text-xs font-semibold',
+                periodPreset === preset
+                  ? 'border-slate-900 bg-slate-900 text-white'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50',
+              ].join(' ')}
+            >
+              {preset === 'TODAY'
+                ? 'Today'
+                : preset === 'YESTERDAY'
+                  ? 'Yesterday'
+                  : preset === 'WEEK'
+                    ? '7 Days'
+                    : '30 Days'}
+            </button>
+          ))}
           {activeTab !== 'DAILY_CLOSING' && (
             <input
               type="date"
               value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
+              onChange={(e) => {
+                setPeriodPreset('CUSTOM');
+                setFromDate(e.target.value);
+              }}
               className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm"
             />
           )}
           <input
             type="date"
             value={toDate}
-            onChange={(e) => setToDate(e.target.value)}
+            onChange={(e) => {
+              setPeriodPreset('CUSTOM');
+              setToDate(e.target.value);
+            }}
             className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm"
           />
           <Button
@@ -412,6 +475,14 @@ export function ReportsWorkspace({
           >
             <RefreshCw className="h-4 w-4" />
             Refresh
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => window.print()}
+          >
+            <Printer className="h-4 w-4" />
+            Print / PDF
           </Button>
           {activeTab !== 'DAILY_CLOSING' && (
             <Button
@@ -608,6 +679,54 @@ export function ReportsWorkspace({
             </div>
           </div>
 
+          {sales?.hourly_heatmap && sales.hourly_heatmap.length > 0 && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Hourly Sales Heatmap
+                  </h2>
+                  <MetricTooltip text="Settled invoice revenue grouped by local hour of day in store timezone." />
+                </div>
+                <span className="text-xs text-slate-500">
+                  Peak hour highlights rush periods
+                </span>
+              </div>
+              <div className="mt-3 grid grid-cols-6 gap-2 sm:grid-cols-12">
+                {sales.hourly_heatmap.map((bucket) => {
+                  const maxRev = Math.max(
+                    1,
+                    ...sales.hourly_heatmap!.map((b) => b.revenue_minor)
+                  );
+                  const intensity = bucket.revenue_minor / maxRev;
+                  return (
+                    <div
+                      key={bucket.hour}
+                      title={`${bucket.label} · ${bucket.invoice_count} bill(s) · ${formatMoney(bucket.revenue_minor, currency)}`}
+                      className={[
+                        'rounded-xl border p-2 text-center',
+                        bucket.revenue_minor === 0
+                          ? 'border-slate-100 bg-slate-50 text-slate-400'
+                          : intensity >= 0.65
+                            ? 'border-orange-300 bg-orange-100 text-orange-950'
+                            : intensity >= 0.3
+                              ? 'border-amber-200 bg-amber-50 text-amber-900'
+                              : 'border-emerald-200 bg-emerald-50 text-emerald-900',
+                      ].join(' ')}
+                    >
+                      <p className="font-mono text-[10px] font-semibold">
+                        {bucket.label.slice(0, 2)}h
+                      </p>
+                      <p className="mt-0.5 text-[11px] font-bold">
+                        {bucket.invoice_count}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
@@ -751,13 +870,80 @@ export function ReportsWorkspace({
         </div>
       )}
 
-      {activeTab === 'TAX_INVOICES' && (
+      {activeTab === 'TAX_INVOICES' && (() => {
+        const invoicesList = taxInvoices?.invoices ?? [];
+        const totalBeforeTaxMinor = invoicesList.reduce(
+          (s, i) => s + i.subtotal_minor,
+          0
+        );
+        const componentTotals = new Map<string, number>();
+        let totalTaxMinor = 0;
+        for (const inv of invoicesList) {
+          const components = inv.tax_breakdown_json ?? [];
+          if (components.length > 0) {
+            for (const c of components) {
+              const amt = c.amountMinor ?? c.amount_minor ?? 0;
+              totalTaxMinor += amt;
+              componentTotals.set(
+                c.name,
+                (componentTotals.get(c.name) ?? 0) + amt
+              );
+            }
+          } else {
+            const diff = Math.max(
+              0,
+              inv.grand_total_minor + inv.discount_minor - inv.subtotal_minor
+            );
+            totalTaxMinor += diff;
+          }
+        }
+        const totalRefundedMinor = (taxInvoices?.credit_notes ?? []).reduce(
+          (s, cn) => s + cn.refund_amount_minor,
+          0
+        );
+
+        return (
         <div className="space-y-4">
           {notice && (
             <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800">
               {notice}
             </div>
           )}
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <p className="text-xs font-semibold text-slate-500">
+                Sales Before Tax
+              </p>
+              <p className="mt-1 text-xl font-extrabold text-slate-900">
+                {formatMoney(totalBeforeTaxMinor, currency)}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <p className="text-xs font-semibold text-slate-500">
+                Tax Collected (Components)
+              </p>
+              <p className="mt-1 text-xl font-extrabold text-slate-900">
+                {formatMoney(totalTaxMinor, currency)}
+              </p>
+              {componentTotals.size > 0 && (
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  {Array.from(componentTotals.entries())
+                    .map(([k, v]) => `${k}: ${formatMoney(v, currency)}`)
+                    .join(' · ')}
+                </p>
+              )}
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <p className="text-xs font-semibold text-slate-500">
+                Credit Notes / Refunds
+              </p>
+              <p className="mt-1 text-xl font-extrabold text-rose-700">
+                {formatMoney(totalRefundedMinor, currency)}
+              </p>
+            </div>
+          </div>
+
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
@@ -766,6 +952,7 @@ export function ReportsWorkspace({
                     <th className="px-4 py-3">Invoice #</th>
                     <th className="px-4 py-3">Issued</th>
                     <th className="px-4 py-3 text-right">Subtotal</th>
+                    <th className="px-4 py-3 text-right">Tax Breakdown</th>
                     <th className="px-4 py-3 text-right">Discount</th>
                     <th className="px-4 py-3 text-right">Grand Total</th>
                     <th className="px-4 py-3">Payments</th>
@@ -776,7 +963,7 @@ export function ReportsWorkspace({
                   {!taxInvoices?.invoices.length ? (
                     <tr>
                       <td
-                        colSpan={7}
+                        colSpan={8}
                         className="px-4 py-8 text-center text-sm text-slate-500"
                       >
                         No tax invoices issued in the selected date range.
@@ -803,6 +990,24 @@ export function ReportsWorkspace({
                           </td>
                           <td className="px-4 py-3 text-right">
                             {formatMoney(inv.subtotal_minor, currency)}
+                          </td>
+                          <td className="px-4 py-3 text-right text-xs text-slate-600">
+                            {inv.tax_breakdown_json?.length
+                              ? inv.tax_breakdown_json
+                                  .map(
+                                    (c) =>
+                                      `${c.name}: ${formatMoney(c.amountMinor ?? c.amount_minor ?? 0, currency)}`
+                                  )
+                                  .join(', ')
+                              : formatMoney(
+                                  Math.max(
+                                    0,
+                                    inv.grand_total_minor +
+                                      inv.discount_minor -
+                                      inv.subtotal_minor
+                                  ),
+                                  currency
+                                )}
                           </td>
                           <td className="px-4 py-3 text-right text-amber-700">
                             {formatMoney(inv.discount_minor, currency)}
@@ -874,7 +1079,8 @@ export function ReportsWorkspace({
             </div>
           ) : null}
         </div>
-      )}
+        );
+      })()}
 
       {activeTab === 'FEEDBACK' && (
         <div className="space-y-4">

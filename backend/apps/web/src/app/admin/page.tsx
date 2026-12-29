@@ -149,7 +149,7 @@ export default function AdminDashboardPage() {
     setLoading(true);
     const today = todayIsoDate();
     try {
-      const [restRes, closeRes, salesRes, attRes, floorRes, menuRes, fbRes] =
+      const [restRes, closeRes, salesRes, attRes, floorRes, menuRes, fbRes, rawRes] =
         await Promise.all([
           apiRequest<{ restaurant: RestaurantOverview }>(
             '/api/v1/admin/restaurant',
@@ -177,6 +177,17 @@ export default function AdminDashboardPage() {
             `/api/v1/reports/feedback?from=${today}&to=${today}`,
             { bearerToken: session.accessToken }
           ),
+          apiRequest<{
+            materials: Array<{
+              id: string;
+              name: string;
+              base_unit: string;
+              current_stock_base: number;
+              minimum_threshold_base: number;
+            }>;
+          }>('/api/v1/admin/inventory/raw-materials', {
+            bearerToken: session.accessToken,
+          }).catch(() => ({ materials: [] })),
         ]);
 
       setRestaurant(restRes.restaurant);
@@ -187,6 +198,24 @@ export default function AdminDashboardPage() {
       setFeedbackSummary(fbRes);
 
       const alerts: Array<{ id: string; name: string; status: string }> = [];
+      for (const mat of rawRes.materials || []) {
+        if (mat.current_stock_base <= 0) {
+          alerts.push({
+            id: `mat-${mat.id}`,
+            name: `${mat.name} (Raw Material)`,
+            status: 'Out of Stock',
+          });
+        } else if (
+          mat.minimum_threshold_base > 0 &&
+          mat.current_stock_base <= mat.minimum_threshold_base
+        ) {
+          alerts.push({
+            id: `mat-${mat.id}`,
+            name: `${mat.name} (Raw Material)`,
+            status: `Low (${mat.current_stock_base} ${mat.base_unit})`,
+          });
+        }
+      }
       for (const grp of menuRes.groups || []) {
         for (const cat of grp.categories || []) {
           for (const item of cat.items || []) {

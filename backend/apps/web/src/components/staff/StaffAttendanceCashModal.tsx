@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { Banknote, Clock, LogIn, LogOut, RefreshCw } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Banknote, Camera, Clock, LogIn, LogOut, RefreshCw } from 'lucide-react';
 import { formatMoney } from '@food-platform/shared';
 import { Badge, Button, Modal } from '@/components/ui';
 import { ApiClientError, apiRequest } from '@/lib/api';
@@ -57,6 +57,20 @@ export function StaffAttendanceModal({
   const [busy, setBusy] = useState(false);
   const [resultMsg, setResultMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [snapshotUrl, setSnapshotUrl] = useState<string | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  const stopCamera = useCallback(() => {
+    if (streamRef.current) {
+      for (const track of streamRef.current.getTracks()) {
+        track.stop();
+      }
+      streamRef.current = null;
+    }
+    setCameraOpen(false);
+  }, []);
 
   useEffect(() => {
     if (open && staffList.length > 0) {
@@ -64,8 +78,51 @@ export function StaffAttendanceModal({
       setResultMsg(null);
       setError(null);
       setPin('');
+      setSnapshotUrl(null);
     }
-  }, [open, staffList]);
+    if (!open) {
+      stopCamera();
+    }
+  }, [open, staffList, stopCamera]);
+
+  useEffect(() => stopCamera, [stopCamera]);
+
+  const startCamera = async () => {
+    setError(null);
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setError('Camera preview unavailable in this browser — photo remains optional.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 320 }, height: { ideal: 240 } },
+      });
+      streamRef.current = stream;
+      setCameraOpen(true);
+      requestAnimationFrame(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          void videoRef.current.play().catch(() => {});
+        }
+      });
+    } catch {
+      setError('Camera access blocked — you can still clock in using your 4-digit PIN.');
+    }
+  };
+
+  const captureSnapshot = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = 240;
+    canvas.height = 180;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+    setSnapshotUrl(dataUrl);
+    stopCamera();
+  };
 
   const submitAttendance = async (action: 'clock-in' | 'clock-out') => {
     setBusy(true);
@@ -78,7 +135,10 @@ export function StaffAttendanceModal({
       }>(`/api/v1/attendance/${action}`, {
         method: 'POST',
         deviceToken: deviceToken || undefined,
-        body: { staff_id: staffId, pin },
+        body:
+          action === 'clock-in'
+            ? { staff_id: staffId, pin, checkin_photo_url: snapshotUrl ?? null }
+            : { staff_id: staffId, pin },
       });
 
       if (action === 'clock-in') {
@@ -89,6 +149,7 @@ export function StaffAttendanceModal({
         setResultMsg(
           `${res.staff.full_name} clocked IN — Status: ${res.attendance.status}${lateSuffix}`
         );
+        setSnapshotUrl(null);
       } else {
         setResultMsg(`${res.staff.full_name} clocked OUT cleanly.`);
       }
@@ -151,6 +212,65 @@ export function StaffAttendanceModal({
             placeholder="••••"
             className="mt-1 w-full rounded-xl border border-slate-300 px-4 py-2.5 text-center font-mono text-xl tracking-[0.5em]"
           />
+        </div>
+
+        {/* Optional Check-In Camera Snapshot */}
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-700">
+              Clock-In Selfie Snapshot (Optional)
+            </span>
+            {!cameraOpen && !snapshotUrl && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void startCamera()}
+              >
+                <Camera className="h-3.5 w-3.5" />
+                Capture Photo
+              </Button>
+            )}
+            {snapshotUrl && (
+              <button
+                type="button"
+                onClick={() => setSnapshotUrl(null)}
+                className="text-xs font-semibold text-rose-600 hover:underline"
+              >
+                Clear Photo
+              </button>
+            )}
+          </div>
+          {cameraOpen && (
+            <div className="mt-2.5 space-y-2">
+              <video
+                ref={videoRef}
+                playsInline
+                muted
+                className="mx-auto h-32 w-44 rounded-lg border border-slate-300 bg-black object-cover"
+              />
+              <div className="flex justify-center gap-2">
+                <Button type="button" size="sm" onClick={captureSnapshot}>
+                  Snap Photo
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={stopCamera}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          )}
+          {snapshotUrl && (
+            <img
+              src={snapshotUrl}
+              alt="Clock-in preview"
+              className="mx-auto mt-2 h-24 w-32 rounded-lg border border-emerald-300 object-cover"
+            />
+          )}
         </div>
 
         {resultMsg && (

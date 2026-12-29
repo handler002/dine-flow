@@ -32,7 +32,17 @@ const updateShiftsSchema = z.object({
 const clockInSchema = z.object({
   staff_id: z.string().min(1),
   pin: z.string().regex(/^\d{4}$/, 'PIN must be 4 digits'),
-  checkin_photo_url: z.string().url().nullable().optional(),
+  checkin_photo_url: z
+    .string()
+    .max(80_000)
+    .refine(
+      (val) =>
+        /^https?:\/\//i.test(val) ||
+        /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(val),
+      'Must be a valid image URL or compressed base64 image snapshot.'
+    )
+    .nullable()
+    .optional(),
 });
 
 const clockOutSchema = z.object({

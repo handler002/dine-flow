@@ -1,4 +1,4 @@
-import { OrderType, PaymentMethod } from '@prisma/client';
+import { OrderStatus, OrderType, PaymentMethod } from '@prisma/client';
 import { Router } from 'express';
 import { requireManager } from '../../middleware/auth.js';
 import { asyncHandler } from '../../utils/async-handler.js';
@@ -175,6 +175,11 @@ reportsRouter.get(
       Object.values(OrderType).includes(req.query.order_type as OrderType)
         ? (req.query.order_type as OrderType)
         : undefined;
+    const status =
+      typeof req.query.status === 'string' &&
+      Object.values(OrderStatus).includes(req.query.status as OrderStatus)
+        ? (req.query.status as OrderStatus)
+        : undefined;
     const payment_method =
       typeof req.query.payment_method === 'string' &&
       Object.values(PaymentMethod).includes(
@@ -184,6 +189,8 @@ reportsRouter.get(
         : undefined;
     const staff_id =
       typeof req.query.staff_id === 'string' ? req.query.staff_id : undefined;
+    const discounted_or_voided_only =
+      req.query.discounted_or_voided_only === 'true';
     const q = typeof req.query.q === 'string' ? req.query.q : undefined;
     const format = req.query.format;
 
@@ -191,8 +198,10 @@ reportsRouter.get(
       from,
       to,
       order_type,
+      status,
       payment_method,
       staff_id,
+      discounted_or_voided_only,
       q,
     });
 

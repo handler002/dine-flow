@@ -75,6 +75,25 @@ function hhMmToMinutes(hhmm: string): number {
   return h * 60 + m;
 }
 
+function formatWorkedHours(
+  clockInIso: string,
+  clockOutIso: string | null,
+  status: string
+): string {
+  if (!clockOutIso) {
+    return status === 'MISSED_CLOCK_OUT' ? 'Missed clock-out' : 'Shift ongoing';
+  }
+  const diffMins = Math.max(
+    0,
+    Math.round(
+      (new Date(clockOutIso).getTime() - new Date(clockInIso).getTime()) / 60000
+    )
+  );
+  const h = Math.floor(diffMins / 60);
+  const m = diffMins % 60;
+  return `${h}h ${m}m`;
+}
+
 function createDefaultWeekShifts(): ShiftEditorDay[] {
   return DAY_NAMES.map((label, dayIdx) => ({
     day_of_week: dayIdx,
@@ -401,13 +420,30 @@ export default function AdminAttendancePage() {
                                 })
                               : 'Active'}
                           </p>
+                          <p className="mt-0.5 font-semibold text-slate-700">
+                            Hours:{' '}
+                            {formatWorkedHours(
+                              row.log.clock_in_at,
+                              row.log.clock_out_at,
+                              row.effective_status
+                            )}
+                          </p>
                         </div>
                       ) : (
                         '—'
                       )}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-600">
-                      {row.log?.registered_device?.device_name || '—'}
+                      <div className="flex items-center gap-2">
+                        <span>{row.log?.registered_device?.device_name || '—'}</span>
+                        {row.log?.checkin_photo_url && (
+                          <img
+                            src={row.log.checkin_photo_url}
+                            alt={`${row.full_name} check-in`}
+                            className="h-8 w-8 rounded-md border border-slate-200 object-cover"
+                          />
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex flex-wrap justify-end gap-1.5">

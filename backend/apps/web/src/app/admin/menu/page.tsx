@@ -374,6 +374,34 @@ export default function AdminMenuPage() {
     }
   };
 
+  const quickRestockDish = async (item: MenuItem, addQty: number) => {
+    const session = getAdminSession();
+    if (!session) return;
+    const nextQty = (item.stock_count ?? 0) + addQty;
+    try {
+      await apiRequest(`/api/v1/admin/menu/items/${item.id}`, {
+        method: 'PATCH',
+        bearerToken: session.accessToken,
+        body: {
+          stock_count: nextQty,
+          is_in_stock: nextQty > 0,
+        },
+      });
+      setItems((prev) =>
+        prev.map((x) =>
+          x.id === item.id
+            ? { ...x, stock_count: nextQty, is_in_stock: nextQty > 0 }
+            : x
+        )
+      );
+      flashNotice(`Restocked ${item.name} (+${addQty} → ${nextQty} units).`);
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : 'Quick restock failed.'
+      );
+    }
+  };
+
   const deleteDish = async (itemId: string) => {
     const session = getAdminSession();
     if (!session) return;
@@ -763,9 +791,19 @@ export default function AdminMenuPage() {
                         <Badge variant="brand">Bestseller</Badge>
                       )}
                       {item.stock_mode === StockMode.COUNTABLE && (
-                        <Badge variant="info">
-                          Qty: {item.stock_count ?? 0}
-                        </Badge>
+                        <>
+                          <Badge variant="info">
+                            Qty: {item.stock_count ?? 0}
+                          </Badge>
+                          <button
+                            type="button"
+                            onClick={() => void quickRestockDish(item, 24)}
+                            title="Add +24 units to countable stock"
+                            className="rounded-lg border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700 hover:bg-sky-100"
+                          >
+                            +24 Restock
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>

@@ -10,7 +10,10 @@ import {
 } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../utils/app-error.js';
-import { getUtcRangeForLocalDates } from '../../utils/store-status.js';
+import {
+  getUtcRangeForLocalDates,
+  getZonedClock,
+} from '../../utils/store-status.js';
 
 function resolveUtcDayBounds(
   timezone: string,
@@ -256,6 +259,23 @@ export async function getSalesReport(
     0
   );
 
+  const hourlyBuckets = Array.from({ length: 24 }, (_, hour) => ({
+    hour,
+    label: `${String(hour).padStart(2, '0')}:00`,
+    invoice_count: 0,
+    revenue_minor: 0,
+  }));
+
+  for (const inv of invoices) {
+    const localClock = getZonedClock(restaurant.timezone, inv.issued_at);
+    const hour = Math.max(
+      0,
+      Math.min(23, Math.floor(localClock.minutesSinceMidnight / 60))
+    );
+    hourlyBuckets[hour].invoice_count += 1;
+    hourlyBuckets[hour].revenue_minor += inv.grand_total_minor;
+  }
+
   return {
     from: fromLabel,
     to: toLabel,
@@ -264,6 +284,7 @@ export async function getSalesReport(
     total_revenue_minor: totalRevenueMinor,
     average_bill_minor:
       invoices.length > 0 ? Math.round(totalRevenueMinor / invoices.length) : 0,
+    hourly_heatmap: hourlyBuckets,
     top_items: ranked.slice(0, 5),
     bottom_items: [...ranked].reverse().slice(0, 5),
   };
@@ -357,8 +378,10 @@ export async function getOrderHistoryReport(
     from?: string;
     to?: string;
     order_type?: OrderType;
+    status?: OrderStatus;
     payment_method?: PaymentMethod;
     staff_id?: string;
+    discounted_or_voided_only?: boolean;
     q?: string;
   }
 ) {
@@ -379,6 +402,24 @@ export async function getOrderHistoryReport(
       restaurant_id: restaurantId,
       created_at: { gte: start, lte: end },
       ...(filters.order_type ? { order_type: filters.order_type } : {}),
+      ...(filters.status ? { status: filters.status } : {}),
+      ...(filters.discounted_or_voided_only
+        ? {
+            OR: [
+              { status: { in: [OrderStatus.CANCELLED, OrderStatus.REJECTED] } },
+              {
+                items: {
+                  some: { kitchen_status: OrderItemKitchenStatus.VOIDED },
+                },
+              },
+              {
+                table_session: {
+                  discount_minor: { gt: 0 },
+                },
+              },
+            ],
+          }
+        : {}),
       ...(filters.staff_id
         ? {
             OR: [

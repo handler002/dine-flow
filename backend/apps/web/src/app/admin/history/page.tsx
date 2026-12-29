@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Download, Filter, RefreshCw, Search } from 'lucide-react';
-import { formatMoney, OrderType, PaymentMethod } from '@food-platform/shared';
+import { Download, Filter, Printer, RefreshCw, Search } from 'lucide-react';
+import { formatMoney, OrderStatus, OrderType, PaymentMethod } from '@food-platform/shared';
 import { Badge, Button } from '@/components/ui';
 import { ApiClientError, apiRequest } from '@/lib/api';
 import { getAdminSession } from '@/lib/admin-auth';
@@ -42,8 +42,10 @@ export default function AdminOrderHistoryPage() {
   const [toDate, setToDate] = useState(() => todayIsoDate());
   const [searchQuery, setSearchQuery] = useState('');
   const [orderType, setOrderType] = useState('');
+  const [orderStatus, setOrderStatus] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('');
   const [staffId, setStaffId] = useState('');
+  const [discountedOrVoidedOnly, setDiscountedOrVoidedOnly] = useState(false);
 
   const [filterOpen, setFilterOpen] = useState(false);
   const [staffOptions, setStaffOptions] = useState<StaffOption[]>([]);
@@ -58,13 +60,26 @@ export default function AdminOrderHistoryPage() {
       if (fromDate) params.set('from', fromDate);
       if (toDate) params.set('to', toDate);
       if (orderType) params.set('order_type', orderType);
+      if (orderStatus) params.set('status', orderStatus);
       if (paymentMethod) params.set('payment_method', paymentMethod);
       if (staffId) params.set('staff_id', staffId);
+      if (discountedOrVoidedOnly) {
+        params.set('discounted_or_voided_only', 'true');
+      }
       if (searchQuery.trim()) params.set('q', searchQuery.trim());
       if (csv) params.set('format', 'csv');
       return params.toString();
     },
-    [fromDate, toDate, orderType, paymentMethod, staffId, searchQuery]
+    [
+      fromDate,
+      toDate,
+      orderType,
+      orderStatus,
+      paymentMethod,
+      staffId,
+      discountedOrVoidedOnly,
+      searchQuery,
+    ]
   );
 
   const loadHistory = useCallback(async () => {
@@ -123,7 +138,11 @@ export default function AdminOrderHistoryPage() {
   };
 
   const activeFilterCount =
-    (orderType ? 1 : 0) + (paymentMethod ? 1 : 0) + (staffId ? 1 : 0);
+    (orderType ? 1 : 0) +
+    (orderStatus ? 1 : 0) +
+    (paymentMethod ? 1 : 0) +
+    (staffId ? 1 : 0) +
+    (discountedOrVoidedOnly ? 1 : 0);
 
   return (
     <div className="space-y-6">
@@ -131,8 +150,8 @@ export default function AdminOrderHistoryPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Order History</h1>
           <p className="text-sm text-slate-500">
-            Search past Dine-In and Takeaway orders by phone, invoice #, payment
-            method, or staff member.
+            Search past Dine-In and Takeaway orders by phone, invoice #, status,
+            payment method, or staff member.
           </p>
         </div>
 
@@ -145,6 +164,15 @@ export default function AdminOrderHistoryPage() {
           >
             <RefreshCw className="h-4 w-4" />
             Refresh
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={orders.length === 0}
+            onClick={() => window.print()}
+          >
+            <Printer className="h-4 w-4" />
+            Print / PDF
           </Button>
           <Button
             size="sm"
@@ -215,6 +243,24 @@ export default function AdminOrderHistoryPage() {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">
+                    Order Status
+                  </label>
+                  <select
+                    value={orderStatus}
+                    onChange={(e) => setOrderStatus(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  >
+                    <option value="">All Statuses</option>
+                    {Object.values(OrderStatus).map((st) => (
+                      <option key={st} value={st}>
+                        {st.replace(/_/g, ' ')}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
                     Payment Method
                   </label>
                   <select
@@ -249,6 +295,18 @@ export default function AdminOrderHistoryPage() {
                   </select>
                 </div>
 
+                <label className="flex items-center gap-2 pt-1 text-xs font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={discountedOrVoidedOnly}
+                    onChange={(e) =>
+                      setDiscountedOrVoidedOnly(e.target.checked)
+                    }
+                    className="rounded border-slate-300 text-brand"
+                  />
+                  Discounted / Voided / Cancelled only
+                </label>
+
                 <div className="flex justify-between gap-2 pt-1">
                   <Button
                     type="button"
@@ -256,8 +314,10 @@ export default function AdminOrderHistoryPage() {
                     size="sm"
                     onClick={() => {
                       setOrderType('');
+                      setOrderStatus('');
                       setPaymentMethod('');
                       setStaffId('');
+                      setDiscountedOrVoidedOnly(false);
                     }}
                   >
                     Reset
