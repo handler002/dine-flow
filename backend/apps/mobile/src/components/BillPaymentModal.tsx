@@ -111,12 +111,23 @@ export function BillPaymentModal({
                 </Text>
               </View>
             ) : null}
-            <View style={styles.rowBetween}>
-              <Text style={styles.label}>Taxes</Text>
-              <Text style={styles.val}>
-                {formatMoney(session.tax_total_minor, currency)}
-              </Text>
-            </View>
+            {session.tax_breakdown && session.tax_breakdown.length > 0 ? (
+              session.tax_breakdown.map((tb) => (
+                <View key={tb.name} style={styles.rowBetween}>
+                  <Text style={styles.label}>{tb.name}</Text>
+                  <Text style={styles.val}>
+                    {formatMoney(tb.amountMinor, currency)}
+                  </Text>
+                </View>
+              ))
+            ) : (
+              <View style={styles.rowBetween}>
+                <Text style={styles.label}>Taxes</Text>
+                <Text style={styles.val}>
+                  {formatMoney(session.tax_total_minor, currency)}
+                </Text>
+              </View>
+            )}
             <View style={styles.rowBetween}>
               <Text style={styles.label}>Already Paid</Text>
               <Text style={styles.val}>

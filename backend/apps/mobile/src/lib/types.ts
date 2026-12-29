@@ -138,6 +138,11 @@ export interface SessionHubPayload {
     subtotal_minor: number;
     discount_minor: number;
     tax_total_minor: number;
+    tax_breakdown?: Array<{
+      name: string;
+      rateBps: number;
+      amountMinor: number;
+    }>;
     final_total_minor: number;
     paid_total_minor: number;
     remaining_balance_minor: number;

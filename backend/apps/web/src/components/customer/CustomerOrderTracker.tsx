@@ -68,6 +68,11 @@ interface SessionHubPayload {
     subtotal_minor: number;
     discount_minor: number;
     tax_total_minor: number;
+    tax_breakdown?: Array<{
+      name: string;
+      rateBps: number;
+      amountMinor: number;
+    }>;
     final_total_minor: number;
     paid_total_minor: number;
     remaining_balance_minor: number;
@@ -502,11 +507,23 @@ export function DineInSessionTracker({
           </div>
         )}
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-          <div>
+        <div className="mt-4 flex flex-wrap items-start justify-between gap-3 border-t border-slate-100 pt-4">
+          <div className="space-y-0.5">
             <p className="text-xs text-slate-500">Remaining Bill Balance</p>
             <p className="text-xl font-bold text-slate-900">
               {formatMoney(data.remaining_balance_minor, currency)}
+            </p>
+            <p className="text-[11px] text-slate-500">
+              Subtotal {formatMoney(data.subtotal_minor, currency)}
+              {data.discount_minor > 0
+                ? ` · Disc -${formatMoney(data.discount_minor, currency)}`
+                : ''}{' '}
+              ·{' '}
+              {data.tax_breakdown && data.tax_breakdown.length > 0
+                ? data.tax_breakdown
+                    .map((t) => `${t.name}: ${formatMoney(t.amountMinor, currency)}`)
+                    .join(' · ')
+                : `Tax ${formatMoney(data.tax_total_minor, currency)}`}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -731,10 +748,22 @@ export function DineInSessionTracker({
                 <span>-{formatMoney(data.discount_minor, currency)}</span>
               </div>
             )}
-            <div className="flex justify-between text-slate-600">
-              <span>Taxes</span>
-              <span>{formatMoney(data.tax_total_minor, currency)}</span>
-            </div>
+            {data.tax_breakdown && data.tax_breakdown.length > 0 ? (
+              data.tax_breakdown.map((tb) => (
+                <div
+                  key={tb.name}
+                  className="flex justify-between text-xs text-slate-500"
+                >
+                  <span>{tb.name}</span>
+                  <span>{formatMoney(tb.amountMinor, currency)}</span>
+                </div>
+              ))
+            ) : (
+              <div className="flex justify-between text-slate-600">
+                <span>Taxes</span>
+                <span>{formatMoney(data.tax_total_minor, currency)}</span>
+              </div>
+            )}
             {data.paid_total_minor > 0 && (
               <div className="flex justify-between text-emerald-700">
                 <span>Already Paid</span>

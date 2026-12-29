@@ -296,6 +296,7 @@ export async function getAuditVoidsReport(
   return {
     from: fromLabel,
     to: toLabel,
+    timezone: restaurant.timezone,
     logs,
   };
 }
@@ -322,6 +323,13 @@ export async function getTaxInvoicesReport(
         payments: {
           where: { status: PaymentStatus.CAPTURED },
           select: { method: true, amount_minor: true },
+        },
+        credit_notes: {
+          select: {
+            id: true,
+            credit_note_number: true,
+            refund_amount_minor: true,
+          },
         },
       },
       orderBy: { issued_at: 'asc' },

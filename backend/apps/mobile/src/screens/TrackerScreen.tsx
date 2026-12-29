@@ -540,6 +540,14 @@ function DineInSessionView({
                 currency
               )}
             </Text>
+            <Text style={{ fontSize: 11, color: COLORS.inkSubtle, marginTop: 2 }}>
+              Sub {formatMoney(data.subtotal_minor, currency)} ·{' '}
+              {data.tax_breakdown && data.tax_breakdown.length > 0
+                ? data.tax_breakdown
+                    .map((t) => `${t.name}: ${formatMoney(t.amountMinor, currency)}`)
+                    .join(' · ')
+                : `Tax ${formatMoney(data.tax_total_minor, currency)}`}
+            </Text>
           </View>
           <View style={styles.bottomActions}>
             {isClosed ? (

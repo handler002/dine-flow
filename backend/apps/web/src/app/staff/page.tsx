@@ -213,10 +213,21 @@ export default function StaffTabletPage() {
         '/api/v1/staff/floor-overview',
         { bearerToken: activeStaff.staffSessionToken }
       );
+      const readyToPayCount = res.floors.reduce(
+        (sum, fl) =>
+          sum +
+          fl.tables.filter((t) =>
+            t.active_sessions.some(
+              (s) => s.status === TableSessionStatus.PAYMENT_IN_PROGRESS
+            )
+          ).length,
+        0
+      );
       const nextCount =
         res.pending_approval_orders.length +
         res.pending_counter_takeaways.length +
-        res.pending_service_requests.length;
+        res.pending_service_requests.length +
+        readyToPayCount;
 
       if (nextCount > prevInboxCountRef.current && soundEnabled) {
         playOrderChime();
@@ -264,12 +275,25 @@ export default function StaffTabletPage() {
     };
   }, [activeStaff, fetchOverview, soundEnabled]);
 
+  const readyToPayTables = (overview?.floors ?? []).flatMap((floor) =>
+    floor.tables.flatMap((tbl) =>
+      tbl.active_sessions
+        .filter((s) => s.status === TableSessionStatus.PAYMENT_IN_PROGRESS)
+        .map((session) => ({
+          tableName: tbl.table_name,
+          floorName: floor.name,
+          session,
+        }))
+    )
+  );
+
   const hasPendingInboxAlerts = Boolean(
     overview &&
       (overview.pending_approval_orders.length > 0 ||
         overview.pending_counter_takeaways.length > 0 ||
         overview.pending_service_requests.length > 0 ||
-        overview.pending_cancel_requests.length > 0)
+        overview.pending_cancel_requests.length > 0 ||
+        readyToPayTables.length > 0)
   );
 
   useEffect(() => {
@@ -719,6 +743,47 @@ export default function StaffTabletPage() {
           <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
             {error}
           </div>
+        )}
+
+        {/* Tables Ready to Pay Alert (Section 8.4) */}
+        {readyToPayTables.length > 0 && (
+          <section className="rounded-2xl border-2 border-sky-300 bg-sky-50 p-4 shadow-sm">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold uppercase tracking-wide text-sky-900">
+                Tables Ready to Pay ({readyToPayTables.length})
+              </h2>
+              <Badge variant="info">Collect at Table / Counter</Badge>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-3">
+              {readyToPayTables.map(({ tableName, floorName, session }) => {
+                const dueMinor = Math.max(
+                  0,
+                  session.final_total_minor - session.paid_total_minor
+                );
+                return (
+                  <div
+                    key={session.id}
+                    className="flex items-center gap-3 rounded-xl border border-sky-300 bg-white px-4 py-2.5 text-sm shadow-sm"
+                  >
+                    <div>
+                      <p className="font-bold text-slate-900">
+                        {tableName} ready to pay {formatMoney(dueMinor, 'INR')}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {floorName} · {session.session_label}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      onClick={() => setSelectedSessionId(session.id)}
+                    >
+                      Collect &amp; Record Payment
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
         )}
 
         {/* Approval & Counter Inbox */}

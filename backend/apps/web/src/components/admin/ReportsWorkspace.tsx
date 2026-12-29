@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Download, Info, RefreshCw, Star } from 'lucide-react';
+import { Download, Info, RefreshCw, RotateCcw, Star } from 'lucide-react';
 import { formatMoney } from '@food-platform/shared';
-import { Badge, Button } from '@/components/ui';
+import { Badge, Button, Modal } from '@/components/ui';
 import { ApiClientError, apiRequest } from '@/lib/api';
 import { getAdminSession } from '@/lib/admin-auth';
 import {
@@ -82,6 +82,7 @@ interface MenuPerfPayload {
 }
 
 interface AuditVoidsPayload {
+  timezone?: string;
   logs: Array<{
     id: string;
     created_at: string;
@@ -105,13 +106,19 @@ interface TaxInvoicesPayload {
     discount_minor: number;
     grand_total_minor: number;
     payments: Array<{ method: string; amount_minor: number }>;
+    credit_notes?: Array<{
+      id: string;
+      credit_note_number: string;
+      refund_amount_minor: number;
+    }>;
   }>;
   credit_notes: Array<{
     id: string;
     credit_note_number: string;
     refund_amount_minor: number;
     refund_method: string;
-    reason_note: string | null;
+    reason?: string;
+    reason_note?: string | null;
     created_at: string;
     original_invoice: { invoice_number: string };
   }>;
@@ -185,6 +192,87 @@ export function ReportsWorkspace({
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Refund / Credit Note Modal (TAX_INVOICES tab)
+  const [refundTarget, setRefundTarget] = useState<{
+    invoiceId: string;
+    invoiceNumber: string;
+    maxRefundableMinor: number;
+  } | null>(null);
+  const [refundAmountRupees, setRefundAmountRupees] = useState('');
+  const [refundMethod, setRefundMethod] = useState<'CASH' | 'GATEWAY_REVERSAL'>(
+    'CASH'
+  );
+  const [refundReason, setRefundReason] = useState('');
+  const [refundManagerPin, setRefundManagerPin] = useState('');
+  const [refundBusy, setRefundBusy] = useState(false);
+  const [refundError, setRefundError] = useState<string | null>(null);
+
+  const handleSubmitRefund = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const session = getAdminSession();
+    if (!session || !refundTarget) return;
+
+    const amountMinor = Math.round((Number(refundAmountRupees) || 0) * 100);
+    if (
+      amountMinor <= 0 ||
+      amountMinor > refundTarget.maxRefundableMinor
+    ) {
+      setRefundError(
+        `Enter an amount between 0.01 and ${(refundTarget.maxRefundableMinor / 100).toFixed(2)}.`
+      );
+      return;
+    }
+    if (refundReason.trim().length < 3) {
+      setRefundError('Enter a refund reason (min 3 characters).');
+      return;
+    }
+    if (!/^\d{4}$/.test(refundManagerPin)) {
+      setRefundError('Enter your 4-digit Manager Override PIN.');
+      return;
+    }
+
+    setRefundBusy(true);
+    setRefundError(null);
+    try {
+      const pinRes = await apiRequest<{ override_token: string }>(
+        '/api/v1/auth/manager/verify-pin',
+        {
+          method: 'POST',
+          bearerToken: session.accessToken,
+          body: { pin: refundManagerPin },
+        }
+      );
+
+      const res = await apiRequest<{
+        credit_note: { credit_note_number: string };
+      }>(`/api/v1/billing/invoices/${refundTarget.invoiceId}/refund`, {
+        method: 'POST',
+        bearerToken: session.accessToken,
+        overrideToken: pinRes.override_token,
+        body: {
+          refund_amount_minor: amountMinor,
+          refund_method: refundMethod,
+          reason: refundReason.trim(),
+        },
+      });
+
+      setNotice(
+        `Issued Credit Note ${res.credit_note.credit_note_number} for ${refundTarget.invoiceNumber}.`
+      );
+      setRefundTarget(null);
+      setRefundManagerPin('');
+      setRefundReason('');
+      await loadTab();
+    } catch (err) {
+      setRefundError(
+        err instanceof ApiClientError ? err.message : 'Failed to issue refund.'
+      );
+    } finally {
+      setRefundBusy(false);
+    }
+  };
 
   const loadTab = useCallback(async () => {
     const session = getAdminSession();
@@ -620,7 +708,21 @@ export function ReportsWorkspace({
                   auditVoids.logs.map((log) => (
                     <tr key={log.id}>
                       <td className="px-4 py-3 text-xs text-slate-500">
-                        {new Date(log.created_at).toLocaleString()}
+                        <div>
+                          {new Date(log.created_at).toLocaleString('en-IN', {
+                            timeZone: auditVoids.timezone || 'Asia/Kolkata',
+                          })}{' '}
+                          <span className="text-[10px] font-medium text-slate-400">
+                            (Local)
+                          </span>
+                        </div>
+                        <div className="font-mono text-[10px] text-slate-400">
+                          {new Date(log.created_at)
+                            .toISOString()
+                            .replace('T', ' ')
+                            .slice(0, 19)}{' '}
+                          UTC
+                        </div>
                       </td>
                       <td className="px-4 py-3">
                         <Badge variant="danger">
@@ -651,6 +753,11 @@ export function ReportsWorkspace({
 
       {activeTab === 'TAX_INVOICES' && (
         <div className="space-y-4">
+          {notice && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800">
+              {notice}
+            </div>
+          )}
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
@@ -662,46 +769,84 @@ export function ReportsWorkspace({
                     <th className="px-4 py-3 text-right">Discount</th>
                     <th className="px-4 py-3 text-right">Grand Total</th>
                     <th className="px-4 py-3">Payments</th>
+                    <th className="px-4 py-3 text-right">Refund</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {!taxInvoices?.invoices.length ? (
                     <tr>
                       <td
-                        colSpan={6}
+                        colSpan={7}
                         className="px-4 py-8 text-center text-sm text-slate-500"
                       >
                         No tax invoices issued in the selected date range.
                       </td>
                     </tr>
                   ) : (
-                    taxInvoices.invoices.map((inv) => (
-                      <tr key={inv.id}>
-                        <td className="px-4 py-3 font-semibold text-slate-900">
-                          {inv.invoice_number}
-                        </td>
-                        <td className="px-4 py-3 text-xs text-slate-500">
-                          {new Date(inv.issued_at).toLocaleString()}
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          {formatMoney(inv.subtotal_minor, currency)}
-                        </td>
-                        <td className="px-4 py-3 text-right text-amber-700">
-                          {formatMoney(inv.discount_minor, currency)}
-                        </td>
-                        <td className="px-4 py-3 text-right font-bold">
-                          {formatMoney(inv.grand_total_minor, currency)}
-                        </td>
-                        <td className="px-4 py-3 text-xs text-slate-600">
-                          {inv.payments
-                            .map(
-                              (p) =>
-                                `${p.method}: ${formatMoney(p.amount_minor, currency)}`
-                            )
-                            .join(', ') || '—'}
-                        </td>
-                      </tr>
-                    ))
+                    taxInvoices.invoices.map((inv) => {
+                      const refundedMinor = (inv.credit_notes ?? []).reduce(
+                        (sum, cn) => sum + cn.refund_amount_minor,
+                        0
+                      );
+                      const refundableMinor = Math.max(
+                        0,
+                        inv.grand_total_minor - refundedMinor
+                      );
+
+                      return (
+                        <tr key={inv.id}>
+                          <td className="px-4 py-3 font-semibold text-slate-900">
+                            {inv.invoice_number}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-slate-500">
+                            {new Date(inv.issued_at).toLocaleString()}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            {formatMoney(inv.subtotal_minor, currency)}
+                          </td>
+                          <td className="px-4 py-3 text-right text-amber-700">
+                            {formatMoney(inv.discount_minor, currency)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-bold">
+                            {formatMoney(inv.grand_total_minor, currency)}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-slate-600">
+                            {inv.payments
+                              .map(
+                                (p) =>
+                                  `${p.method}: ${formatMoney(p.amount_minor, currency)}`
+                              )
+                              .join(', ') || '—'}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            {refundableMinor > 0 ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setRefundError(null);
+                                  setRefundReason('');
+                                  setRefundManagerPin('');
+                                  setRefundAmountRupees(
+                                    (refundableMinor / 100).toFixed(2)
+                                  );
+                                  setRefundTarget({
+                                    invoiceId: inv.id,
+                                    invoiceNumber: inv.invoice_number,
+                                    maxRefundableMinor: refundableMinor,
+                                  });
+                                }}
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                                Refund
+                              </Button>
+                            ) : (
+                              <Badge variant="neutral">Refunded</Badge>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -720,7 +865,9 @@ export function ReportsWorkspace({
                     {cn.original_invoice.invoice_number}) —{' '}
                     {formatMoney(cn.refund_amount_minor, currency)} via{' '}
                     {cn.refund_method}
-                    {cn.reason_note ? ` (${cn.reason_note})` : ''}
+                    {cn.reason || cn.reason_note
+                      ? ` (${cn.reason || cn.reason_note})`
+                      : ''}
                   </li>
                 ))}
               </ul>
@@ -878,6 +1025,110 @@ export function ReportsWorkspace({
           </div>
         </div>
       )}
+
+      {/* Issue Refund / Credit Note Modal */}
+      <Modal
+        open={Boolean(refundTarget)}
+        onClose={() => setRefundTarget(null)}
+        title={`Issue Refund — ${refundTarget?.invoiceNumber ?? ''}`}
+        subtitle={
+          refundTarget
+            ? `Creates an official Credit Note (CN-...) referencing this invoice. Max refundable: ${formatMoney(refundTarget.maxRefundableMinor, currency)}`
+            : undefined
+        }
+      >
+        <form onSubmit={handleSubmitRefund} className="space-y-4">
+          {refundError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              {refundError}
+            </div>
+          )}
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-medium text-slate-700">
+                Refund Amount
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                max={
+                  refundTarget
+                    ? (refundTarget.maxRefundableMinor / 100).toFixed(2)
+                    : undefined
+                }
+                value={refundAmountRupees}
+                onChange={(e) => setRefundAmountRupees(e.target.value)}
+                required
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700">
+                Refund Method
+              </label>
+              <select
+                value={refundMethod}
+                onChange={(e) =>
+                  setRefundMethod(
+                    e.target.value as 'CASH' | 'GATEWAY_REVERSAL'
+                  )
+                }
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                <option value="CASH">Cash Refund from Drawer</option>
+                <option value="GATEWAY_REVERSAL">
+                  Online Gateway Reversal
+                </option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Reason *
+            </label>
+            <input
+              type="text"
+              maxLength={200}
+              value={refundReason}
+              onChange={(e) => setRefundReason(e.target.value)}
+              placeholder="e.g. Overcharged extra cold coffee / spoiled parcel"
+              required
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Manager 4-Digit Override PIN *
+            </label>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={4}
+              value={refundManagerPin}
+              onChange={(e) =>
+                setRefundManagerPin(e.target.value.replace(/\D/g, '').slice(0, 4))
+              }
+              placeholder="••••"
+              required
+              className="mt-1 w-32 rounded-xl border border-slate-300 px-3 py-2 font-mono text-base tracking-widest"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setRefundTarget(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="danger" isLoading={refundBusy}>
+              Approve &amp; Issue Credit Note
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

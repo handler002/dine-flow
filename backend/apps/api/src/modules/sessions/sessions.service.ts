@@ -9,6 +9,7 @@ import {
 } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../utils/app-error.js';
+import { computeGroupedTaxBreakdown } from '../../utils/order-pricing.js';
 import { realtimeBus } from '../../utils/realtime.js';
 
 const SERVICE_COOLDOWN_MS = 60 * 1000; // 60 seconds
@@ -45,6 +46,10 @@ export async function getSessionHub(
           logo_url: true,
           currency_code: true,
           tax_inclusive_pricing: true,
+          tax_slabs: {
+            where: { is_active: true },
+            include: { components: true },
+          },
         },
       },
       tables: {
@@ -106,6 +111,22 @@ export async function getSessionHub(
     session.final_total_minor - session.paid_total_minor
   );
 
+  const activeTaxItems = session.orders
+    .filter(
+      (o) =>
+        o.status !== OrderStatus.CANCELLED && o.status !== OrderStatus.REJECTED
+    )
+    .flatMap((o) =>
+      o.items.filter((i) => i.kitchen_status !== OrderItemKitchenStatus.VOIDED)
+    );
+  const taxCalc = computeGroupedTaxBreakdown(
+    activeTaxItems,
+    session.restaurant.tax_slabs,
+    session.restaurant.tax_inclusive_pricing,
+    session.discount_minor
+  );
+  const { tax_slabs: _unusedTaxSlabs, ...restaurantMeta } = session.restaurant;
+
   return {
     session: {
       id: session.id,
@@ -122,10 +143,11 @@ export async function getSessionHub(
       discount_type: session.discount_type,
       discount_reason: session.discount_reason,
       tax_total_minor: session.tax_total_minor,
+      tax_breakdown: taxCalc.taxBreakdown,
       final_total_minor: session.final_total_minor,
       paid_total_minor: session.paid_total_minor,
       remaining_balance_minor: remainingBalanceMinor,
-      restaurant: session.restaurant,
+      restaurant: restaurantMeta,
       tables: session.tables.map((t) => ({
         id: t.table.id,
         table_name: t.table.table_name,
