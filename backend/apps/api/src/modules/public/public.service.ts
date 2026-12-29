@@ -1,8 +1,13 @@
 import { ApiErrorCode } from '@food-platform/shared';
-import { TableSessionStatus } from '@prisma/client';
+import {
+  ServiceRequestStatus,
+  ServiceRequestType,
+  TableSessionStatus,
+} from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../utils/app-error.js';
 import { menuCache } from '../../utils/menu-cache.js';
+import { realtimeBus } from '../../utils/realtime.js';
 import { evaluateStoreAvailability } from '../../utils/store-status.js';
 
 const STALE_SESSION_THRESHOLD_MS = 45 * 60 * 1000; // 45 minutes
@@ -140,6 +145,95 @@ export async function getPublicTableInfo(qrToken: string) {
       floor_name: table.floor_zone.name,
     },
     active_sessions: activeSessions,
+  };
+}
+
+export async function claimStaleTableSession(qrToken: string) {
+  const table = await prisma.restaurantTable.findFirst({
+    where: { qr_token: qrToken, is_active: true },
+    include: {
+      session_links: {
+        where: {
+          table_session: {
+            status: {
+              in: [
+                TableSessionStatus.OPEN,
+                TableSessionStatus.PAYMENT_IN_PROGRESS,
+              ],
+            },
+          },
+        },
+        include: {
+          table_session: {
+            select: {
+              id: true,
+              restaurant_id: true,
+              primary_table_id: true,
+              status: true,
+              opened_at: true,
+            },
+          },
+        },
+        orderBy: { table_session: { opened_at: 'asc' } },
+      },
+    },
+  });
+
+  if (!table) {
+    throw new AppError(
+      404,
+      ApiErrorCode.NOT_FOUND,
+      'Invalid or inactive table QR code.'
+    );
+  }
+
+  const nowMs = Date.now();
+  const staleSession = table.session_links
+    .map((l) => l.table_session)
+    .find((s) => nowMs - s.opened_at.getTime() > STALE_SESSION_THRESHOLD_MS);
+
+  if (!staleSession) {
+    return {
+      notified: false,
+      message: 'No stale unpaid session detected on this table.',
+    };
+  }
+
+  const existingPending = await prisma.serviceRequest.findFirst({
+    where: {
+      table_session_id: staleSession.id,
+      status: ServiceRequestStatus.PENDING,
+      requested_at: { gte: new Date(nowMs - 2 * 60 * 1000) },
+    },
+  });
+
+  if (existingPending) {
+    return {
+      notified: true,
+      request_id: existingPending.id,
+      message: 'Staff have already been alerted to check and clear this table.',
+    };
+  }
+
+  const request = await prisma.serviceRequest.create({
+    data: {
+      table_session_id: staleSession.id,
+      table_id: table.id,
+      request_type: ServiceRequestType.CALL_WAITER,
+      status: ServiceRequestStatus.PENDING,
+    },
+  });
+
+  realtimeBus.publish('table:service_alert', {
+    restaurantId: staleSession.restaurant_id,
+    tableSessionId: staleSession.id,
+    requestId: request.id,
+  });
+
+  return {
+    notified: true,
+    request_id: request.id,
+    message: 'Staff have been notified that new guests are seated at this table.',
   };
 }
 

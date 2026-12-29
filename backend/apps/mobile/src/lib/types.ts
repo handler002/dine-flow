@@ -34,6 +34,7 @@ export interface RestaurantHeader {
   is_open_now: boolean;
   is_paused: boolean;
   pause_message: string | null;
+  next_open_label?: string | null;
 }
 
 export interface ActiveTableSessionSummary {
@@ -117,6 +118,7 @@ export interface TrackedOrder {
   order_number: string;
   order_type: string;
   round_number: number | null;
+  customer_name?: string | null;
   pickup_token: string | null;
   status: string;
   cancel_request_status?: string;

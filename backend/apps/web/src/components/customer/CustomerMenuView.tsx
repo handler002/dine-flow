@@ -82,6 +82,7 @@ interface RestaurantHeader {
   is_open_now: boolean;
   is_paused: boolean;
   pause_message: string | null;
+  next_open_label?: string | null;
 }
 
 interface ActiveTableSessionSummary {
@@ -142,9 +143,13 @@ export function CustomerMenuView({ mode, tableToken }: CustomerMenuViewProps) {
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
-  const [vegOnly, setVegOnly] = useState(false);
+  const [dietaryFilter, setDietaryFilter] = useState<
+    'ALL' | 'VEG' | 'NON_VEG' | 'VEGAN'
+  >('ALL');
   const [bestsellersOnly, setBestsellersOnly] = useState(false);
   const [hideSoldOut, setHideSoldOut] = useState(false);
+  const [staleClaimLoading, setStaleClaimLoading] = useState(false);
+  const [staleClaimNotice, setStaleClaimNotice] = useState<string | null>(null);
   const [activeCategoryId, setActiveCategoryId] = useState<string>('ALL');
   const [expandedCategoryIds, setExpandedCategoryIds] = useState<
     Record<string, boolean>
@@ -306,25 +311,63 @@ export function CustomerMenuView({ mode, tableToken }: CustomerMenuViewProps) {
         ...cat,
         items: cat.items.filter((item) => {
           if (
-            vegOnly &&
+            dietaryFilter === 'VEG' &&
             item.dietary_type !== DietaryType.VEG &&
             item.dietary_type !== DietaryType.VEGAN &&
             item.dietary_type !== DietaryType.JAIN
           ) {
             return false;
           }
+          if (
+            dietaryFilter === 'NON_VEG' &&
+            item.dietary_type !== DietaryType.NON_VEG
+          ) {
+            return false;
+          }
+          if (
+            dietaryFilter === 'VEGAN' &&
+            item.dietary_type !== DietaryType.VEGAN
+          ) {
+            return false;
+          }
           if (bestsellersOnly && !item.is_bestseller) return false;
           if (hideSoldOut && !item.is_in_stock) return false;
           if (q) {
-            const matchName = item.name.toLowerCase().includes(q);
-            const matchDesc = (item.description ?? '').toLowerCase().includes(q);
-            if (!matchName && !matchDesc) return false;
+            const haystack = `${item.name} ${item.description ?? ''} ${item.allergen_tags.join(' ')} ${item.dietary_type.replace('_', '-')}`.toLowerCase();
+            if (!haystack.includes(q)) return false;
           }
           return true;
         }),
       }))
       .filter((cat) => cat.items.length > 0);
-  }, [allCategories, activeCategoryId, vegOnly, bestsellersOnly, hideSoldOut, searchQuery]);
+  }, [
+    allCategories,
+    activeCategoryId,
+    dietaryFilter,
+    bestsellersOnly,
+    hideSoldOut,
+    searchQuery,
+  ]);
+
+  const handleClaimStaleTable = async () => {
+    if (!tableToken) return;
+    setStaleClaimLoading(true);
+    try {
+      const res = await apiRequest<{ message: string }>(
+        `/api/v1/public/table/${encodeURIComponent(tableToken)}/stale-claim`,
+        { method: 'POST' }
+      );
+      setStaleClaimNotice(
+        res.message || 'Staff have been alerted to verify and clear this table.'
+      );
+    } catch {
+      setStaleClaimNotice(
+        'Could not notify staff automatically — please wave down a nearby waiter.'
+      );
+    } finally {
+      setStaleClaimLoading(false);
+    }
+  };
 
   const isStoreBlocked = Boolean(
     restaurant && (!restaurant.is_open_now || restaurant.is_paused)
@@ -811,9 +854,38 @@ export function CustomerMenuView({ mode, tableToken }: CustomerMenuViewProps) {
               {restaurant?.is_paused
                 ? restaurant.pause_message ||
                   'Kitchen paused orders temporarily — Menu is View-Only right now.'
-                : 'Kitchen is currently closed — Menu is View-Only right now.'}
+                : restaurant?.next_open_label
+                  ? `Kitchen is currently closed — ${restaurant.next_open_label} (Menu is View-Only).`
+                  : 'Kitchen is currently closed — Menu is View-Only right now.'}
             </div>
           )}
+
+          {/* Stale Session Warning Prompt (>45m unpaid without Join Code) */}
+          {mode === OrderType.DINE_IN &&
+            !guestTableSession &&
+            activeSessions.some((s) => s.is_stale_warning) && (
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-950">
+                <div>
+                  <p className="font-semibold">
+                    Just sat down and previous guests already left?
+                  </p>
+                  <p className="text-amber-800">
+                    {staleClaimNotice ||
+                      'This table has an older unpaid tab. Alert our waiter to reset your table before ordering.'}
+                  </p>
+                </div>
+                {!staleClaimNotice && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    isLoading={staleClaimLoading}
+                    onClick={handleClaimStaleTable}
+                  >
+                    I&apos;m a New Guest Here
+                  </Button>
+                )}
+              </div>
+            )}
 
           {/* Friend Join Prompt if table already has an OPEN session */}
           {mode === OrderType.DINE_IN &&
@@ -856,16 +928,48 @@ export function CustomerMenuView({ mode, tableToken }: CustomerMenuViewProps) {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setVegOnly((v) => !v)}
+                onClick={() =>
+                  setDietaryFilter((d) => (d === 'VEG' ? 'ALL' : 'VEG'))
+                }
                 className={[
                   'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium',
-                  vegOnly
+                  dietaryFilter === 'VEG'
                     ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
                     : 'border-slate-200 bg-white text-slate-600',
                 ].join(' ')}
               >
                 <DietaryIndicator dietaryType="VEG" />
                 Veg Only
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setDietaryFilter((d) => (d === 'NON_VEG' ? 'ALL' : 'NON_VEG'))
+                }
+                className={[
+                  'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium',
+                  dietaryFilter === 'NON_VEG'
+                    ? 'border-rose-600 bg-rose-50 text-rose-700'
+                    : 'border-slate-200 bg-white text-slate-600',
+                ].join(' ')}
+              >
+                <DietaryIndicator dietaryType="NON_VEG" />
+                Non-Veg
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setDietaryFilter((d) => (d === 'VEGAN' ? 'ALL' : 'VEGAN'))
+                }
+                className={[
+                  'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium',
+                  dietaryFilter === 'VEGAN'
+                    ? 'border-teal-600 bg-teal-50 text-teal-700'
+                    : 'border-slate-200 bg-white text-slate-600',
+                ].join(' ')}
+              >
+                <DietaryIndicator dietaryType="VEGAN" />
+                Vegan
               </button>
               <button
                 type="button"
@@ -935,7 +1039,7 @@ export function CustomerMenuView({ mode, tableToken }: CustomerMenuViewProps) {
                     const allOpen = visibleCategories.every((c) => {
                       const hasFilter =
                         searchQuery.trim().length > 0 ||
-                        vegOnly ||
+                        dietaryFilter !== 'ALL' ||
                         bestsellersOnly ||
                         hideSoldOut ||
                         activeCategoryId === c.id;
@@ -954,7 +1058,7 @@ export function CustomerMenuView({ mode, tableToken }: CustomerMenuViewProps) {
                   {visibleCategories.every((c) => {
                     const hasFilter =
                       searchQuery.trim().length > 0 ||
-                      vegOnly ||
+                      dietaryFilter !== 'ALL' ||
                       bestsellersOnly ||
                       hideSoldOut ||
                       activeCategoryId === c.id;
@@ -985,7 +1089,7 @@ export function CustomerMenuView({ mode, tableToken }: CustomerMenuViewProps) {
           visibleCategories.map((cat) => {
             const hasActiveFilter =
               searchQuery.trim().length > 0 ||
-              vegOnly ||
+              dietaryFilter !== 'ALL' ||
               bestsellersOnly ||
               hideSoldOut ||
               activeCategoryId === cat.id;
@@ -1061,7 +1165,7 @@ export function CustomerMenuView({ mode, tableToken }: CustomerMenuViewProps) {
                               {formatMoney(item.base_price_minor, currency)}
                             </p>
                             {item.description && (
-                              <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                              <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-500">
                                 {item.description}
                               </p>
                             )}
@@ -1198,6 +1302,35 @@ export function CustomerMenuView({ mode, tableToken }: CustomerMenuViewProps) {
       >
         {customizingItem && (
           <div className="space-y-5">
+            {(customizingItem.item.image_url ||
+              customizingItem.item.allergen_tags.length > 0 ||
+              customizingItem.item.prep_time_minutes > 0) && (
+              <div className="space-y-3">
+                {customizingItem.item.image_url && (
+                  <img
+                    src={customizingItem.item.image_url}
+                    alt={customizingItem.item.name}
+                    className="h-44 w-full rounded-xl border border-slate-200 object-cover"
+                  />
+                )}
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <DietaryIndicator
+                    dietaryType={customizingItem.item.dietary_type}
+                  />
+                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 font-medium text-slate-700">
+                    <Clock className="h-3 w-3" />~
+                    {customizingItem.item.prep_time_minutes} mins prep
+                  </span>
+                </div>
+                {customizingItem.item.allergen_tags.length > 0 && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    <span className="font-semibold">Allergens:</span>{' '}
+                    {customizingItem.item.allergen_tags.join(', ')}
+                  </div>
+                )}
+              </div>
+            )}
+
             {customizingItem.item.modifier_groups.map((mg) => {
               const selected = selectedOptionsByGroup[mg.id] ?? [];
               const isRequired = mg.min_select >= 1;

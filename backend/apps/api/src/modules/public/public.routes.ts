@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { asyncHandler } from '../../utils/async-handler.js';
 import { joinTableSession } from '../orders/orders.service.js';
 import {
+  claimStaleTableSession,
   getPublicBootstrap,
   getPublicMenu,
   getPublicTableInfo,
@@ -30,6 +31,14 @@ publicRouter.get(
   '/table/:qr_token',
   asyncHandler(async (req, res) => {
     const data = await getPublicTableInfo(String(req.params.qr_token));
+    res.status(200).json(data);
+  })
+);
+
+publicRouter.post(
+  '/table/:qr_token/stale-claim',
+  asyncHandler(async (req, res) => {
+    const data = await claimStaleTableSession(String(req.params.qr_token));
     res.status(200).json(data);
   })
 );

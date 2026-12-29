@@ -979,9 +979,11 @@ export default function StaffTabletPage() {
                             ? 'border-amber-400 bg-amber-50'
                             : isPaying
                               ? 'border-sky-400 bg-sky-50'
-                              : isOpen
-                                ? 'border-emerald-300 bg-white'
-                                : 'border-slate-200 bg-white',
+                              : isOpen && session?.is_idle_warning
+                                ? 'border-amber-400 bg-amber-50/80'
+                                : isOpen
+                                  ? 'border-emerald-300 bg-white'
+                                  : 'border-slate-200 bg-white',
                         ].join(' ')}
                       >
                         <div className="flex items-center justify-between">
@@ -1016,7 +1018,9 @@ export default function StaffTabletPage() {
                             </p>
                             <p>Idle: {session.idle_minutes}m</p>
                             {session.is_idle_warning && (
-                              <Badge variant="warning">Idle 90m+</Badge>
+                              <Badge variant="warning">
+                                Idle 90m+ — Still seated?
+                              </Badge>
                             )}
                             {session.pending_service_count > 0 && (
                               <Badge variant="danger">

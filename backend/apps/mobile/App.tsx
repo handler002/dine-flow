@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { Linking, StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { OrderType } from '@food-platform/shared';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -48,6 +48,30 @@ export default function App() {
     return () => {
       active = false;
     };
+  }, []);
+
+  useEffect(() => {
+    const handleIncomingUrl = (rawUrl: string | null | undefined) => {
+      if (!rawUrl) return;
+      const trimmed = rawUrl.trim();
+      const tableMatch = trimmed.match(/\/t\/([^/?#]+)/i);
+      if (tableMatch?.[1]) {
+        void handleSelectDineIn(decodeURIComponent(tableMatch[1]));
+        return;
+      }
+      if (/\/takeaway\b/i.test(trimmed) || /^dineflow:\/\/takeaway/i.test(trimmed)) {
+        setScreen({ name: 'MENU', mode: OrderType.TAKEAWAY });
+      }
+    };
+
+    Linking.getInitialURL()
+      .then((initialUrl) => handleIncomingUrl(initialUrl))
+      .catch(() => {});
+
+    const sub = Linking.addEventListener('url', (event) => {
+      handleIncomingUrl(event.url);
+    });
+    return () => sub.remove();
   }, []);
 
   const handleSelectDineIn = async (tableToken: string) => {

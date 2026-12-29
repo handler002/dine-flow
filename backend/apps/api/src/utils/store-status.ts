@@ -95,6 +95,50 @@ export interface StoreAvailability {
   is_open_now: boolean;
   is_paused: boolean;
   pause_message: string | null;
+  next_open_label: string | null;
+}
+
+const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+
+function formatMinutes12h(minutesSinceMidnight: number): string {
+  const normalized = ((minutesSinceMidnight % 1440) + 1440) % 1440;
+  const hour24 = Math.floor(normalized / 60);
+  const minute = normalized % 60;
+  const period = hour24 >= 12 ? 'PM' : 'AM';
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
+}
+
+function findNextOpenLabel(
+  operatingHours: readonly Pick<
+    OperatingHour,
+    'day_of_week' | 'open_time_minutes' | 'close_time_minutes' | 'is_closed'
+  >[],
+  clock: ZonedClock
+): string | null {
+  for (let offset = 0; offset < 7; offset++) {
+    const day = (clock.dayOfWeek + offset) % 7;
+    const candidates = operatingHours
+      .filter((slot) => {
+        if (slot.day_of_week !== day || slot.is_closed) return false;
+        if (offset === 0) {
+          return slot.open_time_minutes > clock.minutesSinceMidnight;
+        }
+        return true;
+      })
+      .sort((a, b) => a.open_time_minutes - b.open_time_minutes);
+
+    if (candidates.length > 0) {
+      const dayText =
+        offset === 0
+          ? 'today'
+          : offset === 1
+            ? 'tomorrow'
+            : DAY_LABELS[day];
+      return `Opens ${dayText} at ${formatMinutes12h(candidates[0].open_time_minutes)}`;
+    }
+  }
+  return null;
 }
 
 export function evaluateStoreAvailability(
@@ -116,6 +160,7 @@ export function evaluateStoreAvailability(
       pause_message:
         restaurant.pause_message ??
         'Restaurant has temporarily paused new orders.',
+      next_open_label: null,
     };
   }
 
@@ -125,6 +170,7 @@ export function evaluateStoreAvailability(
       is_open_now: false,
       is_paused: false,
       pause_message: null,
+      next_open_label: null,
     };
   }
 
@@ -145,6 +191,7 @@ export function evaluateStoreAvailability(
       is_open_now: true,
       is_paused: false,
       pause_message: null,
+      next_open_label: null,
     };
   }
 
@@ -163,5 +210,8 @@ export function evaluateStoreAvailability(
     is_open_now: openInPrevDaySpillover,
     is_paused: false,
     pause_message: null,
+    next_open_label: openInPrevDaySpillover
+      ? null
+      : findNextOpenLabel(operatingHours, clock),
   };
 }

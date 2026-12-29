@@ -48,6 +48,7 @@ export interface TrackedOrder {
   order_number: string;
   order_type: string;
   round_number: number | null;
+  customer_name?: string | null;
   pickup_token: string | null;
   status: string;
   cancel_request_status?: string;
@@ -601,10 +602,13 @@ export function DineInSessionTracker({
               className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-bold text-slate-900">
                     Round {order.round_number ?? 1} ({order.order_number})
                   </span>
+                  {order.customer_name && (
+                    <Badge variant="neutral">by {order.customer_name}</Badge>
+                  )}
                   <Badge variant={meta.variant}>{meta.label}</Badge>
                 </div>
                 <span className="text-sm font-semibold text-slate-900">

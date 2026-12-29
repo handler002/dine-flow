@@ -456,6 +456,7 @@ function DineInSessionView({
                 <View style={styles.rowBetween}>
                   <Text style={styles.orderHeading}>
                     Round {order.round_number || 1} · {order.order_number}
+                    {order.customer_name ? ` (by ${order.customer_name})` : ''}
                   </Text>
                   <StatusPill label={meta.label} tone={meta.tone} />
                 </View>

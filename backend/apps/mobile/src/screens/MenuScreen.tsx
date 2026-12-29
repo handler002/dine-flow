@@ -81,9 +81,14 @@ export function MenuScreen({
   const [groups, setGroups] = useState<MenuGroupBlock[]>([]);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [vegOnly, setVegOnly] = useState(false);
+  const [dietaryFilter, setDietaryFilter] = useState<
+    'ALL' | 'VEG' | 'NON_VEG' | 'VEGAN'
+  >('ALL');
   const [bestsellerOnly, setBestsellerOnly] = useState(false);
   const [hideSoldOut, setHideSoldOut] = useState(false);
+  const [staleClaimLoading, setStaleClaimLoading] = useState(false);
+  const [staleClaimNotice, setStaleClaimNotice] = useState<string | null>(null);
+  const [modeMismatchOnEntry, setModeMismatchOnEntry] = useState(false);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('ALL');
 
   const [cart, setCart] = useState<StoredCart>({
@@ -198,9 +203,13 @@ export function MenuScreen({
         stored.orderType === mode &&
         (mode !== OrderType.DINE_IN || stored.tableToken === (tableToken || null))
       ) {
+        setModeMismatchOnEntry(false);
         setCart(stored);
       } else if (stored.items.length > 0) {
         setCart(stored);
+        setModeMismatchOnEntry(true);
+      } else {
+        setModeMismatchOnEntry(false);
       }
     });
     return () => {
@@ -260,8 +269,21 @@ export function MenuScreen({
         ...cat,
         items: cat.items.filter((item) => {
           if (
-            vegOnly &&
+            dietaryFilter === 'VEG' &&
             item.dietary_type !== DietaryType.VEG &&
+            item.dietary_type !== DietaryType.VEGAN &&
+            item.dietary_type !== DietaryType.JAIN
+          ) {
+            return false;
+          }
+          if (
+            dietaryFilter === 'NON_VEG' &&
+            item.dietary_type !== DietaryType.NON_VEG
+          ) {
+            return false;
+          }
+          if (
+            dietaryFilter === 'VEGAN' &&
             item.dietary_type !== DietaryType.VEGAN
           ) {
             return false;
@@ -269,7 +291,7 @@ export function MenuScreen({
           if (bestsellerOnly && !item.is_bestseller) return false;
           if (hideSoldOut && !item.is_in_stock) return false;
           if (q) {
-            const haystack = `${item.name} ${item.description || ''}`.toLowerCase();
+            const haystack = `${item.name} ${item.description || ''} ${(item.allergen_tags || []).join(' ')} ${item.dietary_type.replace('_', '-')}`.toLowerCase();
             if (!haystack.includes(q)) return false;
           }
           return true;
@@ -279,11 +301,31 @@ export function MenuScreen({
   }, [
     allCategories,
     selectedCategoryId,
-    vegOnly,
+    dietaryFilter,
     bestsellerOnly,
     hideSoldOut,
     searchQuery,
   ]);
+
+  const handleClaimStaleTable = async () => {
+    if (!tableToken) return;
+    setStaleClaimLoading(true);
+    try {
+      const res = await apiRequest<{ message: string }>(
+        `/api/v1/public/table/${encodeURIComponent(tableToken)}/stale-claim`,
+        { method: 'POST' }
+      );
+      setStaleClaimNotice(
+        res.message || 'Staff have been notified to clear this table.'
+      );
+    } catch {
+      setStaleClaimNotice(
+        'Could not alert staff automatically — please signal a nearby waiter.'
+      );
+    } finally {
+      setStaleClaimLoading(false);
+    }
+  };
 
   const activeCartForMode =
     cart.orderType === mode &&
@@ -747,9 +789,99 @@ export function MenuScreen({
             <View style={styles.closedBanner}>
               <Text style={styles.closedTitle}>View-Only Mode</Text>
               <Text style={styles.closedText}>
-                {restaurant.pause_message ||
-                  'Restaurant is currently closed or paused for new online orders.'}
+                {restaurant.is_paused
+                  ? restaurant.pause_message ||
+                    'Restaurant has temporarily paused new online orders.'
+                  : restaurant.next_open_label
+                    ? `Kitchen is currently closed — ${restaurant.next_open_label} (Menu is View-Only).`
+                    : 'Kitchen is currently closed — Menu is View-Only right now.'}
               </Text>
+            </View>
+          ) : null}
+
+          {modeMismatchOnEntry && cart.items.length > 0 ? (
+            <View
+              style={{
+                backgroundColor: '#eff6ff',
+                borderColor: '#93c5fd',
+                borderWidth: 1,
+                borderRadius: 12,
+                padding: 12,
+                marginBottom: 10,
+                gap: 8,
+              }}
+            >
+              <Text style={{ fontSize: 13, fontWeight: '700', color: '#1e3a8a' }}>
+                Switch saved cart ({cart.items.length} item{cart.items.length > 1 ? 's' : ''}) to{' '}
+                {mode === OrderType.DINE_IN
+                  ? tableInfo?.table_name || 'this table'
+                  : 'Takeaway'}
+                ?
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <ActionButton
+                  label="Clear Cart"
+                  variant="secondary"
+                  onPress={() => {
+                    void clearCart();
+                    setCart({
+                      orderType: mode,
+                      tableToken: tableToken || null,
+                      tableName: tableInfo?.table_name || null,
+                      items: [],
+                      updatedAt: new Date().toISOString(),
+                    });
+                    setModeMismatchOnEntry(false);
+                  }}
+                  style={{ flex: 1 }}
+                />
+                <ActionButton
+                  label="Keep & Switch Mode"
+                  onPress={() => {
+                    persistCart({
+                      ...cart,
+                      orderType: mode,
+                      tableToken: tableToken || null,
+                      tableName: tableInfo?.table_name || null,
+                      updatedAt: new Date().toISOString(),
+                    });
+                    setModeMismatchOnEntry(false);
+                  }}
+                  style={{ flex: 1 }}
+                />
+              </View>
+            </View>
+          ) : null}
+
+          {mode === OrderType.DINE_IN &&
+          !activeTableSession &&
+          activeSessions.some((s) => s.is_stale_warning) ? (
+            <View
+              style={{
+                backgroundColor: '#fffbeb',
+                borderColor: '#fcd34d',
+                borderWidth: 1,
+                borderRadius: 12,
+                padding: 12,
+                marginBottom: 10,
+                gap: 8,
+              }}
+            >
+              <Text style={{ fontSize: 13, fontWeight: '700', color: '#78350f' }}>
+                Just sat down and previous guests already left?
+              </Text>
+              <Text style={{ fontSize: 12, color: '#92400e' }}>
+                {staleClaimNotice ||
+                  'This table has an older unpaid tab. Alert our waiter to reset your table before ordering.'}
+              </Text>
+              {!staleClaimNotice ? (
+                <ActionButton
+                  label={staleClaimLoading ? 'Notifying Staff...' : "I'm a New Guest Here"}
+                  disabled={staleClaimLoading}
+                  variant="secondary"
+                  onPress={() => void handleClaimStaleTable()}
+                />
+              ) : null}
             </View>
           ) : null}
 
@@ -787,16 +919,57 @@ export function MenuScreen({
               contentContainerStyle={styles.filterRow}
             >
               <Pressable
-                onPress={() => setVegOnly((v) => !v)}
-                style={[styles.filterChip, vegOnly && styles.filterChipActive]}
+                onPress={() =>
+                  setDietaryFilter((d) => (d === 'VEG' ? 'ALL' : 'VEG'))
+                }
+                style={[
+                  styles.filterChip,
+                  dietaryFilter === 'VEG' && styles.filterChipActive,
+                ]}
               >
                 <Text
                   style={[
                     styles.filterChipText,
-                    vegOnly && styles.filterChipTextActive,
+                    dietaryFilter === 'VEG' && styles.filterChipTextActive,
                   ]}
                 >
                   Veg Only
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() =>
+                  setDietaryFilter((d) => (d === 'NON_VEG' ? 'ALL' : 'NON_VEG'))
+                }
+                style={[
+                  styles.filterChip,
+                  dietaryFilter === 'NON_VEG' && styles.filterChipActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    dietaryFilter === 'NON_VEG' && styles.filterChipTextActive,
+                  ]}
+                >
+                  Non-Veg
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() =>
+                  setDietaryFilter((d) => (d === 'VEGAN' ? 'ALL' : 'VEGAN'))
+                }
+                style={[
+                  styles.filterChip,
+                  dietaryFilter === 'VEGAN' && styles.filterChipActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    dietaryFilter === 'VEGAN' && styles.filterChipTextActive,
+                  ]}
+                >
+                  Vegan
                 </Text>
               </Pressable>
               <Pressable
@@ -893,7 +1066,9 @@ export function MenuScreen({
                     </View>
                     <Text style={styles.dishName}>{item.name}</Text>
                     {item.description ? (
-                      <Text style={styles.dishDesc}>{item.description}</Text>
+                      <Text style={styles.dishDesc} numberOfLines={2}>
+                        {item.description}
+                      </Text>
                     ) : null}
                     <View style={styles.dishMetaRow}>
                       <Text style={styles.dishPrice}>
@@ -977,6 +1152,52 @@ export function MenuScreen({
                 style={styles.scroll}
                 contentContainerStyle={styles.modalBody}
               >
+                {customizingEntry.item.image_url ? (
+                  <Image
+                    source={{ uri: customizingEntry.item.image_url }}
+                    style={{
+                      width: '100%',
+                      height: 170,
+                      borderRadius: 12,
+                      marginBottom: 10,
+                      backgroundColor: '#f1f5f9',
+                    }}
+                    resizeMode="cover"
+                  />
+                ) : null}
+
+                {customizingEntry.item.prep_time_minutes ? (
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '600',
+                      color: '#475569',
+                      marginBottom: 6,
+                    }}
+                  >
+                    Estimated prep: ~{customizingEntry.item.prep_time_minutes} mins
+                  </Text>
+                ) : null}
+
+                {customizingEntry.item.allergen_tags &&
+                customizingEntry.item.allergen_tags.length > 0 ? (
+                  <View
+                    style={{
+                      backgroundColor: '#fffbeb',
+                      borderColor: '#fde68a',
+                      borderWidth: 1,
+                      borderRadius: 10,
+                      paddingHorizontal: 10,
+                      paddingVertical: 8,
+                      marginBottom: 10,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, color: '#92400e', fontWeight: '600' }}>
+                      Allergens: {customizingEntry.item.allergen_tags.join(', ')}
+                    </Text>
+                  </View>
+                ) : null}
+
                 {customizingEntry.item.description ? (
                   <Text style={styles.dishDesc}>
                     {customizingEntry.item.description}
