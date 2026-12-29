@@ -582,3 +582,106 @@ export async function getMenuPerformanceReport(
     items: menuItems,
   };
 }
+
+export async function getFeedbackReport(
+  restaurantId: string,
+  fromStr?: string,
+  toStr?: string
+) {
+  const restaurant = await prisma.restaurant.findUniqueOrThrow({
+    where: { id: restaurantId },
+    select: { timezone: true, currency_code: true },
+  });
+
+  const { start, end, fromLabel, toLabel } = resolveUtcDayBounds(
+    restaurant.timezone,
+    fromStr,
+    toStr
+  );
+
+  const ratings = await prisma.mealRating.findMany({
+    where: {
+      restaurant_id: restaurantId,
+      created_at: { gte: start, lte: end },
+    },
+    orderBy: { created_at: 'desc' },
+    include: {
+      invoice: {
+        select: {
+          id: true,
+          invoice_number: true,
+          grand_total_minor: true,
+          customer_contact_for_receipt: true,
+          issued_at: true,
+          table_session: {
+            select: {
+              primary_table: { select: { table_name: true } },
+              tables: { select: { table: { select: { table_name: true } } } },
+            },
+          },
+          takeaway_order: {
+            select: {
+              pickup_token: true,
+              customer_name: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const distribution: Record<1 | 2 | 3 | 4 | 5, number> = {
+    1: 0,
+    2: 0,
+    3: 0,
+    4: 0,
+    5: 0,
+  };
+
+  let starSum = 0;
+  for (const r of ratings) {
+    starSum += r.stars;
+    if (r.stars >= 1 && r.stars <= 5) {
+      distribution[r.stars as 1 | 2 | 3 | 4 | 5] += 1;
+    }
+  }
+
+  const totalRatings = ratings.length;
+  const averageStars =
+    totalRatings > 0 ? Number((starSum / totalRatings).toFixed(2)) : 0;
+
+  return {
+    from: fromLabel,
+    to: toLabel,
+    currency_code: restaurant.currency_code,
+    summary: {
+      total_ratings: totalRatings,
+      average_stars: averageStars,
+      distribution,
+    },
+    ratings: ratings.map((r) => {
+      const tableNames = r.invoice.table_session?.tables
+        .map((t) => t.table.table_name)
+        .filter(Boolean);
+      const sourceLabel = tableNames?.length
+        ? tableNames.join(' + ')
+        : r.invoice.table_session?.primary_table?.table_name ??
+          (r.invoice.takeaway_order
+            ? `Takeaway ${r.invoice.takeaway_order.pickup_token ?? ''}`.trim()
+            : '—');
+
+      return {
+        id: r.id,
+        invoice_id: r.invoice_id,
+        invoice_number: r.invoice.invoice_number,
+        grand_total_minor: r.invoice.grand_total_minor,
+        source_label: sourceLabel,
+        customer_name: r.invoice.takeaway_order?.customer_name ?? null,
+        customer_contact: r.invoice.customer_contact_for_receipt ?? null,
+        stars: r.stars,
+        comment: r.comment,
+        created_at: r.created_at,
+      };
+    }),
+  };
+}

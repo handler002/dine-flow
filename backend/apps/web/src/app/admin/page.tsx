@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Settings,
   ShieldAlert,
+  Star,
   TrendingUp,
   UtensilsCrossed,
 } from 'lucide-react';
@@ -59,6 +60,22 @@ interface SalesReportPayload {
     name: string;
     quantity: number;
     revenue_minor: number;
+  }>;
+}
+
+interface FeedbackSummaryPayload {
+  summary: {
+    total_ratings: number;
+    average_stars: number;
+    distribution: Record<string, number>;
+  };
+  ratings: Array<{
+    id: string;
+    invoice_number: string;
+    source_label: string;
+    stars: number;
+    comment: string | null;
+    created_at: string;
   }>;
 }
 
@@ -117,6 +134,8 @@ export default function AdminDashboardPage() {
   const [lowStockItems, setLowStockItems] = useState<
     Array<{ id: string; name: string; status: string }>
   >([]);
+  const [feedbackSummary, setFeedbackSummary] =
+    useState<FeedbackSummaryPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [apiErrorMsg, setApiErrorMsg] = useState<string | null>(null);
 
@@ -130,7 +149,7 @@ export default function AdminDashboardPage() {
     setLoading(true);
     const today = todayIsoDate();
     try {
-      const [restRes, closeRes, salesRes, attRes, floorRes, menuRes] =
+      const [restRes, closeRes, salesRes, attRes, floorRes, menuRes, fbRes] =
         await Promise.all([
           apiRequest<{ restaurant: RestaurantOverview }>(
             '/api/v1/admin/restaurant',
@@ -154,6 +173,10 @@ export default function AdminDashboardPage() {
           apiRequest<MenuGroupsMini>('/api/v1/admin/menu/groups', {
             bearerToken: session.accessToken,
           }),
+          apiRequest<FeedbackSummaryPayload>(
+            `/api/v1/reports/feedback?from=${today}&to=${today}`,
+            { bearerToken: session.accessToken }
+          ),
         ]);
 
       setRestaurant(restRes.restaurant);
@@ -161,6 +184,7 @@ export default function AdminDashboardPage() {
       setSales(salesRes);
       setAttendance(attRes);
       setFloorMini(floorRes);
+      setFeedbackSummary(fbRes);
 
       const alerts: Array<{ id: string; name: string; status: string }> = [];
       for (const grp of menuRes.groups || []) {
@@ -454,6 +478,57 @@ export default function AdminDashboardPage() {
             <AlertTriangle className="h-3.5 w-3.5" /> Inspect Audit Logs →
           </Link>
         </div>
+      </div>
+
+      {/* Customer Feedback Today */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Star className="h-5 w-5 fill-amber-400 text-amber-400" />
+            <h2 className="text-base font-bold text-slate-900">
+              Customer Feedback Today
+            </h2>
+            {feedbackSummary?.summary.total_ratings ? (
+              <Badge variant="success">
+                {feedbackSummary.summary.average_stars.toFixed(2)} ★ (
+                {feedbackSummary.summary.total_ratings})
+              </Badge>
+            ) : (
+              <Badge variant="neutral">No ratings yet</Badge>
+            )}
+          </div>
+          <Link
+            href="/admin/reports?tab=feedback"
+            className="text-xs font-semibold text-brand hover:underline"
+          >
+            View All Feedback →
+          </Link>
+        </div>
+        {feedbackSummary?.ratings.length ? (
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {feedbackSummary.ratings.slice(0, 3).map((fb) => (
+              <div
+                key={fb.id}
+                className="rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-800">
+                    {fb.invoice_number} · {fb.source_label}
+                  </span>
+                  <span className="font-bold text-amber-600">{fb.stars}★</span>
+                </div>
+                <p className="mt-1.5 line-clamp-2 text-slate-600">
+                  {fb.comment || 'No comment left.'}
+                </p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-2 text-sm text-slate-500">
+            Ratings submitted after bill settlement will appear here
+            automatically.
+          </p>
+        )}
       </div>
 
       {/* Quick Navigation Shortcuts */}

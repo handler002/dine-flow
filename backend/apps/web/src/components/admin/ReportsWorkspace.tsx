@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Download, Info, RefreshCw } from 'lucide-react';
+import { Download, Info, RefreshCw, Star } from 'lucide-react';
 import { formatMoney } from '@food-platform/shared';
 import { Badge, Button } from '@/components/ui';
 import { ApiClientError, apiRequest } from '@/lib/api';
@@ -12,7 +12,12 @@ import {
   todayIsoDate,
 } from '@/lib/admin-csv';
 
-export type ReportTab = 'DAILY_CLOSING' | 'SALES' | 'AUDIT_VOIDS' | 'TAX_INVOICES';
+export type ReportTab =
+  | 'DAILY_CLOSING'
+  | 'SALES'
+  | 'AUDIT_VOIDS'
+  | 'TAX_INVOICES'
+  | 'FEEDBACK';
 
 interface DailyClosingPayload {
   date: string;
@@ -112,6 +117,29 @@ interface TaxInvoicesPayload {
   }>;
 }
 
+interface FeedbackPayload {
+  from: string;
+  to: string;
+  currency_code: string;
+  summary: {
+    total_ratings: number;
+    average_stars: number;
+    distribution: Record<string, number>;
+  };
+  ratings: Array<{
+    id: string;
+    invoice_id: string;
+    invoice_number: string;
+    grand_total_minor: number;
+    source_label: string;
+    customer_name: string | null;
+    customer_contact: string | null;
+    stars: number;
+    comment: string | null;
+    created_at: string;
+  }>;
+}
+
 function MetricTooltip({ text }: { text: string }) {
   return (
     <span
@@ -133,6 +161,16 @@ export function ReportsWorkspace({
   const [fromDate, setFromDate] = useState(() => daysAgoIsoDate(0));
   const [toDate, setToDate] = useState(() => todayIsoDate());
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const tabParam = new URLSearchParams(window.location.search).get('tab');
+    if (tabParam === 'feedback') setActiveTab('FEEDBACK');
+    else if (tabParam === 'sales') setActiveTab('SALES');
+    else if (tabParam === 'audit-voids') setActiveTab('AUDIT_VOIDS');
+    else if (tabParam === 'tax-invoices') setActiveTab('TAX_INVOICES');
+    else if (tabParam === 'daily-closing') setActiveTab('DAILY_CLOSING');
+  }, []);
+
   const [dailyClosing, setDailyClosing] = useState<DailyClosingPayload | null>(
     null
   );
@@ -142,6 +180,7 @@ export function ReportsWorkspace({
   const [taxInvoices, setTaxInvoices] = useState<TaxInvoicesPayload | null>(
     null
   );
+  const [feedback, setFeedback] = useState<FeedbackPayload | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -188,6 +227,12 @@ export function ReportsWorkspace({
           { bearerToken: session.accessToken }
         );
         setTaxInvoices(res);
+      } else if (activeTab === 'FEEDBACK') {
+        const res = await apiRequest<FeedbackPayload>(
+          `/api/v1/reports/feedback?from=${fromDate}&to=${toDate}`,
+          { bearerToken: session.accessToken }
+        );
+        setFeedback(res);
       }
     } catch (err) {
       setError(
@@ -205,7 +250,7 @@ export function ReportsWorkspace({
   }, [loadTab]);
 
   const handleExportCsv = async (
-    kind: 'menu' | 'audit-voids' | 'tax-invoices'
+    kind: 'menu' | 'audit-voids' | 'tax-invoices' | 'feedback'
   ) => {
     const session = getAdminSession();
     if (!session) return;
@@ -229,6 +274,7 @@ export function ReportsWorkspace({
     dailyClosing?.currency_code ||
     sales?.currency_code ||
     menuPerf?.currency_code ||
+    feedback?.currency_code ||
     'INR';
 
   const rowCountForCurrentCsv =
@@ -238,7 +284,9 @@ export function ReportsWorkspace({
         ? auditVoids?.logs.length ?? 0
         : activeTab === 'TAX_INVOICES'
           ? taxInvoices?.invoices.length ?? 0
-          : 0;
+          : activeTab === 'FEEDBACK'
+            ? feedback?.ratings.length ?? 0
+            : 0;
 
   return (
     <div className="space-y-6">
@@ -288,7 +336,9 @@ export function ReportsWorkspace({
                     ? 'menu'
                     : activeTab === 'AUDIT_VOIDS'
                       ? 'audit-voids'
-                      : 'tax-invoices'
+                      : activeTab === 'FEEDBACK'
+                        ? 'feedback'
+                        : 'tax-invoices'
                 )
               }
             >
@@ -306,6 +356,7 @@ export function ReportsWorkspace({
           { id: 'SALES' as const, label: 'Sales & Item Velocity' },
           { id: 'AUDIT_VOIDS' as const, label: 'Audit & Voids' },
           { id: 'TAX_INVOICES' as const, label: 'Tax & Invoices' },
+          { id: 'FEEDBACK' as const, label: 'Customer Feedback' },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -675,6 +726,156 @@ export function ReportsWorkspace({
               </ul>
             </div>
           ) : null}
+        </div>
+      )}
+
+      {activeTab === 'FEEDBACK' && (
+        <div className="space-y-4">
+          {/* Summary KPI Row */}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="flex items-center justify-between text-xs font-semibold uppercase text-slate-500">
+                <span>Average Rating</span>
+                <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+              </div>
+              <p className="mt-2 text-2xl font-extrabold text-slate-900">
+                {feedback?.summary.total_ratings
+                  ? `${feedback.summary.average_stars.toFixed(2)} / 5`
+                  : '—'}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <p className="text-xs font-semibold uppercase text-slate-500">
+                Total Ratings
+              </p>
+              <p className="mt-2 text-2xl font-extrabold text-slate-900">
+                {feedback?.summary.total_ratings ?? 0}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <p className="text-xs font-semibold uppercase text-slate-500">
+                5-Star Reviews
+              </p>
+              <p className="mt-2 text-2xl font-extrabold text-emerald-700">
+                {feedback?.summary.distribution?.['5'] ?? 0}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <p className="text-xs font-semibold uppercase text-slate-500">
+                Low Ratings (1–2★)
+              </p>
+              <p className="mt-2 text-2xl font-extrabold text-rose-700">
+                {(feedback?.summary.distribution?.['1'] ?? 0) +
+                  (feedback?.summary.distribution?.['2'] ?? 0)}
+              </p>
+            </div>
+          </div>
+
+          {/* Star Distribution */}
+          {feedback?.summary.total_ratings ? (
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <h3 className="text-sm font-bold text-slate-900">
+                Rating Breakdown
+              </h3>
+              <div className="mt-3 space-y-2">
+                {[5, 4, 3, 2, 1].map((star) => {
+                  const count =
+                    feedback.summary.distribution?.[String(star)] ?? 0;
+                  const pct = Math.round(
+                    (count / feedback.summary.total_ratings) * 100
+                  );
+                  return (
+                    <div
+                      key={star}
+                      className="flex items-center gap-3 text-xs text-slate-700"
+                    >
+                      <span className="w-8 font-semibold">{star}★</span>
+                      <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+                        <div
+                          className="h-full rounded-full bg-amber-400"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <span className="w-16 text-right font-medium text-slate-500">
+                        {count} ({pct}%)
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          {/* Feedback Entries Table */}
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+                <thead className="bg-slate-50 text-xs font-semibold uppercase text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3">Date &amp; Time</th>
+                    <th className="px-4 py-3">Invoice / Source</th>
+                    <th className="px-4 py-3">Rating</th>
+                    <th className="px-4 py-3">Comment</th>
+                    <th className="px-4 py-3">Receipt Contact</th>
+                    <th className="px-4 py-3 text-right">Bill Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {!feedback?.ratings.length ? (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="px-4 py-8 text-center text-sm text-slate-500"
+                      >
+                        No customer ratings submitted in the selected date
+                        range.
+                      </td>
+                    </tr>
+                  ) : (
+                    feedback.ratings.map((item) => (
+                      <tr key={item.id}>
+                        <td className="px-4 py-3 text-xs text-slate-500">
+                          {new Date(item.created_at).toLocaleString()}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-slate-900">
+                            {item.invoice_number}
+                          </div>
+                          <div className="text-xs text-slate-500">
+                            {item.source_label}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-0.5">
+                            {[1, 2, 3, 4, 5].map((s) => (
+                              <Star
+                                key={s}
+                                className={[
+                                  'h-4 w-4',
+                                  s <= item.stars
+                                    ? 'fill-amber-400 text-amber-400'
+                                    : 'text-slate-200',
+                                ].join(' ')}
+                              />
+                            ))}
+                          </div>
+                        </td>
+                        <td className="max-w-xs px-4 py-3 text-xs text-slate-700">
+                          {item.comment || '—'}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-600">
+                          {item.customer_contact || '—'}
+                        </td>
+                        <td className="px-4 py-3 text-right font-semibold text-slate-900">
+                          {formatMoney(item.grand_total_minor, currency)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       )}
     </div>

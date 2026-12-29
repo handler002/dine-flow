@@ -6,6 +6,7 @@ import {
   buildCsv,
   getAuditVoidsReport,
   getDailyClosingReport,
+  getFeedbackReport,
   getMenuPerformanceReport,
   getOrderHistoryReport,
   getSalesReport,
@@ -228,6 +229,48 @@ reportsRouter.get(
       res.setHeader(
         'Content-Disposition',
         `attachment; filename="order-history-${data.from}.csv"`
+      );
+      res.status(200).send(csv);
+      return;
+    }
+
+    res.status(200).json(data);
+  })
+);
+
+reportsRouter.get(
+  '/feedback',
+  asyncHandler(async (req, res) => {
+    const from = typeof req.query.from === 'string' ? req.query.from : undefined;
+    const to = typeof req.query.to === 'string' ? req.query.to : undefined;
+    const format = req.query.format;
+    const data = await getFeedbackReport(req.staff!.restaurant_id, from, to);
+
+    if (format === 'csv') {
+      const csv = buildCsv(
+        [
+          'Timestamp',
+          'Invoice Number',
+          'Table / Source',
+          'Stars',
+          'Comment',
+          'Receipt Contact',
+          'Bill Total (Minor)',
+        ],
+        data.ratings.map((r) => [
+          r.created_at.toISOString(),
+          r.invoice_number,
+          r.source_label,
+          r.stars,
+          r.comment ?? '',
+          r.customer_contact ?? '',
+          r.grand_total_minor,
+        ])
+      );
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="customer-feedback-${data.from}.csv"`
       );
       res.status(200).send(csv);
       return;
