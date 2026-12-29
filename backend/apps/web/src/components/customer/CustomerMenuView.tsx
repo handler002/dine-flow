@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
+  Box,
+  ChevronDown,
   Clock,
   Minus,
   Plus,
@@ -26,6 +28,7 @@ import {
   DineInSessionTracker,
   TakeawayTokenTracker,
 } from '@/components/customer/CustomerOrderTracker';
+import { Dish3DPreviewModal } from '@/components/customer/Dish3DPreviewModal';
 import { Badge, Button, DietaryIndicator, Modal } from '@/components/ui';
 import { ApiClientError, apiRequest } from '@/lib/api';
 import {
@@ -143,6 +146,13 @@ export function CustomerMenuView({ mode, tableToken }: CustomerMenuViewProps) {
   const [bestsellersOnly, setBestsellersOnly] = useState(false);
   const [hideSoldOut, setHideSoldOut] = useState(false);
   const [activeCategoryId, setActiveCategoryId] = useState<string>('ALL');
+  const [expandedCategoryIds, setExpandedCategoryIds] = useState<
+    Record<string, boolean>
+  >({});
+  const [preview3DItem, setPreview3DItem] = useState<{
+    item: PublicMenuItemDTO;
+    taxSlab: { id: string; name: string; total_rate_bps: number } | null;
+  } | null>(null);
 
   // Cart & Checkout State
   const [cart, setCart] = useState<StoredCart>({
@@ -893,7 +903,13 @@ export function CustomerMenuView({ mode, tableToken }: CustomerMenuViewProps) {
                   <button
                     key={cat.id}
                     type="button"
-                    onClick={() => setActiveCategoryId(cat.id)}
+                    onClick={() => {
+                      setActiveCategoryId(cat.id);
+                      setExpandedCategoryIds((prev) => ({
+                        ...prev,
+                        [cat.id]: true,
+                      }));
+                    }}
                     className={[
                       'shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold',
                       activeCategoryId === cat.id
@@ -904,14 +920,50 @@ export function CustomerMenuView({ mode, tableToken }: CustomerMenuViewProps) {
                     {cat.name}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const allOpen = visibleCategories.every((c) => {
+                      const hasFilter =
+                        searchQuery.trim().length > 0 ||
+                        vegOnly ||
+                        bestsellersOnly ||
+                        hideSoldOut ||
+                        activeCategoryId === c.id;
+                      return expandedCategoryIds[c.id] !== undefined
+                        ? expandedCategoryIds[c.id]
+                        : hasFilter;
+                    });
+                    const next: Record<string, boolean> = {};
+                    for (const c of allCategories) {
+                      next[c.id] = !allOpen;
+                    }
+                    setExpandedCategoryIds(next);
+                  }}
+                  className="ml-auto shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  {visibleCategories.every((c) => {
+                    const hasFilter =
+                      searchQuery.trim().length > 0 ||
+                      vegOnly ||
+                      bestsellersOnly ||
+                      hideSoldOut ||
+                      activeCategoryId === c.id;
+                    return expandedCategoryIds[c.id] !== undefined
+                      ? expandedCategoryIds[c.id]
+                      : hasFilter;
+                  })
+                    ? 'Collapse All'
+                    : 'Expand All'}
+                </button>
               </div>
             )}
           </div>
         </div>
       </header>
 
-      {/* Menu Content */}
-      <main className="mx-auto max-w-3xl space-y-6 px-4 pt-5">
+      {/* Menu Content (Category Dropdowns / Accordions) */}
+      <main className="mx-auto max-w-3xl space-y-3 px-4 pt-5">
         {loading ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
             Loading fresh menu...
@@ -921,89 +973,144 @@ export function CustomerMenuView({ mode, tableToken }: CustomerMenuViewProps) {
             No dishes match your filters.
           </div>
         ) : (
-          visibleCategories.map((cat) => (
-            <section key={cat.id} className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold text-slate-900">
-                  {cat.name}
-                </h2>
-                <span className="text-xs text-slate-400">
-                  {cat.items.length} item(s)
-                </span>
-              </div>
+          visibleCategories.map((cat) => {
+            const hasActiveFilter =
+              searchQuery.trim().length > 0 ||
+              vegOnly ||
+              bestsellersOnly ||
+              hideSoldOut ||
+              activeCategoryId === cat.id;
+            const isExpanded =
+              expandedCategoryIds[cat.id] !== undefined
+                ? expandedCategoryIds[cat.id]
+                : hasActiveFilter;
 
-              <div className="space-y-3">
-                {cat.items.map((item) => {
-                  const disabled = isStoreBlocked || !item.is_in_stock;
-                  return (
-                    <div
-                      key={item.id}
-                      className={[
-                        'flex items-start justify-between gap-3 rounded-2xl border bg-white p-4 shadow-sm',
-                        !item.is_in_stock
-                          ? 'border-slate-200 opacity-65'
-                          : 'border-slate-200',
-                      ].join(' ')}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <DietaryIndicator dietaryType={item.dietary_type} />
-                          {item.is_bestseller && (
-                            <Badge variant="brand">Bestseller</Badge>
-                          )}
-                          {!item.is_in_stock && (
-                            <Badge variant="danger">Sold Out</Badge>
-                          )}
-                        </div>
+            return (
+              <section
+                key={cat.id}
+                className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedCategoryIds((prev) => ({
+                      ...prev,
+                      [cat.id]: !isExpanded,
+                    }))
+                  }
+                  aria-expanded={isExpanded}
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-slate-50"
+                >
+                  <div className="min-w-0">
+                    <h2 className="truncate text-base font-bold text-slate-900">
+                      {cat.name}
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      {cat.items.length} dish{cat.items.length === 1 ? '' : 'es'}
+                      {isExpanded ? ' · Click to hide' : ' · Tap to view menu'}
+                    </p>
+                  </div>
+                  <span
+                    className={[
+                      'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600 transition-transform duration-200',
+                      isExpanded ? 'rotate-180 bg-slate-900 text-white' : '',
+                    ].join(' ')}
+                  >
+                    <ChevronDown className="h-4 w-4" />
+                  </span>
+                </button>
 
-                        <h3 className="mt-1.5 text-base font-semibold text-slate-900">
-                          {item.name}
-                        </h3>
-                        <p className="mt-0.5 text-sm font-bold text-slate-900">
-                          {formatMoney(item.base_price_minor, currency)}
-                        </p>
-                        {item.description && (
-                          <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                            {item.description}
-                          </p>
-                        )}
-                        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="h-3 w-3" />~
-                            {item.prep_time_minutes} mins
-                          </span>
-                          {item.allergen_tags.length > 0 && (
-                            <span>
-                              Allergens: {item.allergen_tags.join(', ')}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex shrink-0 flex-col items-end gap-2">
-                        {item.image_url && (
-                          <img
-                            src={item.image_url}
-                            alt={item.name}
-                            className="h-20 w-20 rounded-xl object-cover"
-                          />
-                        )}
-                        <Button
-                          size="sm"
-                          variant={disabled ? 'outline' : 'primary'}
-                          disabled={disabled}
-                          onClick={() => openDishModal(item, cat.tax_slab)}
+                {isExpanded && (
+                  <div className="space-y-3 border-t border-slate-100 bg-slate-50/60 p-3">
+                    {cat.items.map((item) => {
+                      const disabled = isStoreBlocked || !item.is_in_stock;
+                      return (
+                        <div
+                          key={item.id}
+                          className={[
+                            'flex items-start justify-between gap-3 rounded-2xl border bg-white p-4 shadow-sm',
+                            !item.is_in_stock
+                              ? 'border-slate-200 opacity-65'
+                              : 'border-slate-200',
+                          ].join(' ')}
                         >
-                          <Plus className="h-3.5 w-3.5" />
-                          {!item.is_in_stock ? 'Sold Out' : 'Add'}
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          ))
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <DietaryIndicator dietaryType={item.dietary_type} />
+                              {item.is_bestseller && (
+                                <Badge variant="brand">Bestseller</Badge>
+                              )}
+                              {!item.is_in_stock && (
+                                <Badge variant="danger">Sold Out</Badge>
+                              )}
+                            </div>
+
+                            <h3 className="mt-1.5 text-base font-semibold text-slate-900">
+                              {item.name}
+                            </h3>
+                            <p className="mt-0.5 text-sm font-bold text-slate-900">
+                              {formatMoney(item.base_price_minor, currency)}
+                            </p>
+                            {item.description && (
+                              <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                                {item.description}
+                              </p>
+                            )}
+                            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                              <span className="inline-flex items-center gap-1">
+                                <Clock className="h-3 w-3" />~
+                                {item.prep_time_minutes} mins
+                              </span>
+                              {item.allergen_tags.length > 0 && (
+                                <span>
+                                  Allergens: {item.allergen_tags.join(', ')}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 flex-col items-end gap-2">
+                            {item.image_url && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPreview3DItem({
+                                    item,
+                                    taxSlab: cat.tax_slab,
+                                  })
+                                }
+                                aria-label={`Open live 3D view of ${item.name}`}
+                                className="group relative h-20 w-20 overflow-hidden rounded-xl border border-slate-200 shadow-sm focus:outline-none focus:ring-2 focus:ring-brand"
+                              >
+                                <img
+                                  src={item.image_url}
+                                  alt={item.name}
+                                  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-110"
+                                />
+                                <span className="absolute bottom-1 right-1 inline-flex items-center gap-0.5 rounded-md bg-slate-950/80 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 backdrop-blur">
+                                  <Box className="h-2.5 w-2.5" />
+                                  3D
+                                </span>
+                              </button>
+                            )}
+                            <Button
+                              size="sm"
+                              variant={disabled ? 'outline' : 'primary'}
+                              disabled={disabled}
+                              onClick={() => openDishModal(item, cat.tax_slab)}
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              {!item.is_in_stock ? 'Sold Out' : 'Add'}
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            );
+          })
         )}
       </main>
 
@@ -1459,6 +1566,20 @@ export function CustomerMenuView({ mode, tableToken }: CustomerMenuViewProps) {
           <Button onClick={switchCartMode}>Keep Items &amp; Switch Here</Button>
         </div>
       </Modal>
+
+      {/* Live 3D Visual Dish Preview */}
+      <Dish3DPreviewModal
+        open={Boolean(preview3DItem)}
+        item={preview3DItem?.item ?? null}
+        currency={currency}
+        canAdd={!isStoreBlocked}
+        onClose={() => setPreview3DItem(null)}
+        onCustomizeAndAdd={() => {
+          if (preview3DItem) {
+            openDishModal(preview3DItem.item, preview3DItem.taxSlab);
+          }
+        }}
+      />
     </div>
   );
 }

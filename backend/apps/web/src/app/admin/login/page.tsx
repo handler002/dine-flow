@@ -76,7 +76,13 @@ export default function AdminLoginPage() {
         staff: data.staff,
       });
 
-      router.push(data.onboarding_completed ? '/admin' : '/admin/onboarding');
+      if (data.staff.role === 'KITCHEN') {
+        router.push('/kds');
+      } else if (data.staff.role === 'WAITER_CASHIER') {
+        router.push('/staff');
+      } else {
+        router.push(data.onboarding_completed ? '/admin' : '/admin/onboarding');
+      }
     } catch (err) {
       if (err instanceof ApiClientError) {
         setServerError(err.message);

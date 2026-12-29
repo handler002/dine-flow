@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Banknote,
   BellRing,
@@ -117,6 +118,7 @@ interface FloorOverviewResponse {
 const STAFF_SESSION_KEY = 'dineflow_staff_pin_session';
 
 export default function StaffTabletPage() {
+  const router = useRouter();
   const [deviceToken, setDeviceToken] = useState<string | null>(null);
   const [hasAdmin, setHasAdmin] = useState(false);
   const [staffList, setStaffList] = useState<DeviceStaffOption[]>([]);
@@ -164,12 +166,17 @@ export default function StaffTabletPage() {
     const savedStaff = window.sessionStorage.getItem(STAFF_SESSION_KEY);
     if (savedStaff) {
       try {
-        setActiveStaff(JSON.parse(savedStaff) as ActiveStaffSession);
+        const parsed = JSON.parse(savedStaff) as ActiveStaffSession;
+        if (parsed?.staff?.role === 'KITCHEN') {
+          router.replace('/kds');
+          return;
+        }
+        setActiveStaff(parsed);
       } catch {
         window.sessionStorage.removeItem(STAFF_SESSION_KEY);
       }
     }
-  }, []);
+  }, [router]);
 
   const loadDeviceStaff = useCallback(async (devTok: string) => {
     try {
@@ -313,8 +320,12 @@ export default function StaffTabletPage() {
         STAFF_SESSION_KEY,
         JSON.stringify(sessionObj)
       );
-      setActiveStaff(sessionObj);
       setPinInput('');
+      if (res.staff.role === 'KITCHEN') {
+        router.replace('/kds');
+        return;
+      }
+      setActiveStaff(sessionObj);
     } catch (err) {
       setPinError(
         err instanceof ApiClientError ? err.message : 'Incorrect PIN.'
@@ -506,7 +517,11 @@ export default function StaffTabletPage() {
                   <p className="truncate text-sm font-semibold text-slate-900">
                     {member.full_name}
                   </p>
-                  <p className="text-[11px] text-slate-500">{member.role}</p>
+                  <p className="text-[11px] text-slate-500">
+                    {member.role === 'KITCHEN'
+                      ? 'KITCHEN (KDS Only)'
+                      : member.role.replaceAll('_', ' ')}
+                  </p>
                 </button>
               ))}
             </div>
@@ -535,7 +550,10 @@ export default function StaffTabletPage() {
               isLoading={pinLoading}
               disabled={!selectedStaffId || pinInput.length !== 4}
             >
-              Unlock Counter &amp; Enable Sound
+              {staffList.find((s) => s.id === selectedStaffId)?.role ===
+              'KITCHEN'
+                ? 'Open Kitchen Display (KDS Only)'
+                : 'Unlock Counter & Enable Sound'}
             </Button>
 
             <Button
@@ -570,6 +588,9 @@ export default function StaffTabletPage() {
             <span className="text-sm font-bold text-slate-900">
               {activeStaff.staff.full_name}
             </span>
+            <Badge variant="neutral">
+              {activeStaff.staff.role.replaceAll('_', ' ')}
+            </Badge>
             <span className="hidden items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 sm:inline-flex">
               <Volume2 className="h-3.5 w-3.5" /> Chimes Active
             </span>

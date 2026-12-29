@@ -52,10 +52,12 @@ const QUICK_LAUNCH_ITEMS: NavItem[] = [
 export function AdminSidebar({
   restaurantName,
   staffName,
+  staffRole,
   children,
 }: {
   restaurantName?: string;
   staffName?: string;
+  staffRole?: string;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -79,6 +81,9 @@ export function AdminSidebar({
             </p>
             <p className="truncate text-xs text-slate-400">
               {staffName || 'Owner Portal'}
+              {staffRole
+                ? ` · ${staffRole.replaceAll('_', ' ')}`
+                : ''}
             </p>
           </div>
         </Link>

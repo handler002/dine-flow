@@ -88,6 +88,7 @@ export default function KdsPage() {
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [restaurantId, setRestaurantId] = useState<string | null>(null);
   const [actorName, setActorName] = useState<string>('Kitchen');
+  const [actorRole, setActorRole] = useState<string>('KITCHEN');
   const [stations, setStations] = useState<KdsStation[]>([]);
   const [selectedStationId, setSelectedStationId] = useState<string>('');
   const [activeTickets, setActiveTickets] = useState<KdsTicket[]>([]);
@@ -115,10 +116,11 @@ export default function KdsPage() {
       try {
         const parsed = JSON.parse(staffRaw) as {
           staffSessionToken: string;
-          staff: { full_name: string };
+          staff: { full_name: string; role?: string };
         };
         setAuthToken(parsed.staffSessionToken);
         setActorName(parsed.staff.full_name);
+        setActorRole(parsed.staff.role ?? 'KITCHEN');
         return;
       } catch {
         // Ignore parse error
@@ -129,6 +131,7 @@ export default function KdsPage() {
     if (admin) {
       setAuthToken(admin.accessToken);
       setActorName(admin.staff.full_name);
+      setActorRole(admin.staff.role);
     }
   }, []);
 
@@ -335,6 +338,9 @@ export default function KdsPage() {
                 <Badge variant={socketLive ? 'success' : 'warning'}>
                   {socketLive ? 'Live' : 'Polling 5s'}
                 </Badge>
+                {actorRole === 'KITCHEN' && (
+                  <Badge variant="neutral">Kitchen Only</Badge>
+                )}
               </div>
               <p className="text-xs text-slate-400">
                 Operator: {actorName} · {activeTickets.length} active ticket(s)
@@ -382,11 +388,25 @@ export default function KdsPage() {
               <RefreshCw className="h-4 w-4" />
             </button>
 
-            <Link href="/staff">
-              <Button variant="outline" size="sm">
-                Staff POS
+            {actorRole !== 'KITCHEN' ? (
+              <Link href="/staff">
+                <Button variant="outline" size="sm">
+                  Staff POS
+                </Button>
+              </Link>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  window.sessionStorage.removeItem('dineflow_staff_pin_session');
+                  window.location.assign('/staff');
+                }}
+              >
+                <Lock className="h-4 w-4" />
+                Switch PIN
               </Button>
-            </Link>
+            )}
           </div>
         </div>
 

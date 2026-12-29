@@ -13,6 +13,7 @@ const PUBLIC_ADMIN_ROUTES = [
 ];
 
 const STANDALONE_ADMIN_ROUTES = [...PUBLIC_ADMIN_ROUTES, '/admin/onboarding'];
+const ADMIN_ALLOWED_ROLES = new Set(['OWNER', 'MANAGER', 'REGIONAL_MANAGER']);
 
 export default function AdminLayout({
   children,
@@ -41,6 +42,17 @@ export default function AdminLayout({
       return;
     }
 
+    if (current && !isPublicRoute && !ADMIN_ALLOWED_ROLES.has(current.staff.role)) {
+      if (current.staff.role === 'KITCHEN') {
+        router.replace('/kds');
+      } else if (current.staff.role === 'WAITER_CASHIER') {
+        router.replace('/staff');
+      } else {
+        router.replace('/admin/login');
+      }
+      return;
+    }
+
     if (
       current &&
       !current.onboardingCompleted &&
@@ -55,10 +67,10 @@ export default function AdminLayout({
     return <>{children}</>;
   }
 
-  if (!checked || !session) {
+  if (!checked || !session || !ADMIN_ALLOWED_ROLES.has(session.staff.role)) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
-        Checking session...
+        Checking access level...
       </div>
     );
   }
@@ -67,6 +79,7 @@ export default function AdminLayout({
     <AdminSidebar
       restaurantName={session.restaurant?.name}
       staffName={session.staff.full_name}
+      staffRole={session.staff.role}
     >
       {children}
     </AdminSidebar>
