@@ -1,4 +1,5 @@
 import {
+  disableTwoFactorSchema,
   forgotPasswordSchema,
   managerVerifyPinSchema,
   ownerLoginSchema,
@@ -6,6 +7,8 @@ import {
   registerDeviceSchema,
   resetPasswordSchema,
   staffPinSwitchSchema,
+  twoFactorCodeSchema,
+  verifyTwoFactorLoginSchema,
 } from '@food-platform/shared';
 import { Router } from 'express';
 import {
@@ -16,7 +19,10 @@ import {
 } from '../../middleware/auth.js';
 import { asyncHandler } from '../../utils/async-handler.js';
 import {
+  disableTwoFactor,
+  enableTwoFactor,
   getCurrentStaffContext,
+  getTwoFactorStatus,
   listDeviceStaff,
   listStoreDevices,
   loginOwnerOrManager,
@@ -25,8 +31,10 @@ import {
   requestPasswordReset,
   resetPasswordWithToken,
   revokeStoreDevice,
+  setupTwoFactor,
   switchStaffByPin,
   verifyManagerOverridePin,
+  verifyTwoFactorLogin,
 } from './auth.service.js';
 
 export const authRouter = Router();
@@ -132,6 +140,53 @@ authRouter.post(
   asyncHandler(async (req, res) => {
     const input = managerVerifyPinSchema.parse(req.body);
     const result = await verifyManagerOverridePin(req.staff!, input);
+    res.status(200).json(result);
+  })
+);
+
+authRouter.post(
+  '/owner/verify-2fa',
+  asyncHandler(async (req, res) => {
+    const input = verifyTwoFactorLoginSchema.parse(req.body);
+    const result = await verifyTwoFactorLogin(input);
+    res.status(200).json(result);
+  })
+);
+
+authRouter.get(
+  '/owner/2fa/status',
+  requireManager,
+  asyncHandler(async (req, res) => {
+    const result = await getTwoFactorStatus(req.staff!.id);
+    res.status(200).json(result);
+  })
+);
+
+authRouter.post(
+  '/owner/2fa/setup',
+  requireManager,
+  asyncHandler(async (req, res) => {
+    const result = await setupTwoFactor(req.staff!.id);
+    res.status(200).json(result);
+  })
+);
+
+authRouter.post(
+  '/owner/2fa/enable',
+  requireManager,
+  asyncHandler(async (req, res) => {
+    const input = twoFactorCodeSchema.parse(req.body);
+    const result = await enableTwoFactor(req.staff!.id, input);
+    res.status(200).json(result);
+  })
+);
+
+authRouter.post(
+  '/owner/2fa/disable',
+  requireManager,
+  asyncHandler(async (req, res) => {
+    const input = disableTwoFactorSchema.parse(req.body);
+    const result = await disableTwoFactor(req.staff!.id, input);
     res.status(200).json(result);
   })
 );

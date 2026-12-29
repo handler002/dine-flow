@@ -10,7 +10,7 @@ export interface SendEmailInput {
 
 export interface SendEmailResult {
   sent: boolean;
-  provider: 'smtp' | 'resend' | 'none';
+  provider: 'brevo' | 'smtp' | 'resend' | 'none';
   error?: string;
 }
 
@@ -24,9 +24,10 @@ export function escapeHtml(value: string): string {
 }
 
 export function isEmailConfigured(): boolean {
-  const hasSmtp = Boolean(env.SMTP_USER && env.SMTP_PASS);
+  const hasBrevo = Boolean(env.BREVO_API_KEY);
   const hasResend = Boolean(env.RESEND_API_KEY);
-  return hasSmtp || hasResend;
+  const hasSmtp = Boolean(env.SMTP_USER && env.SMTP_PASS);
+  return hasBrevo || hasResend || hasSmtp;
 }
 
 export function buildPasswordResetEmailContent(params: {
@@ -80,6 +81,48 @@ export function buildPasswordResetEmailContent(params: {
 export async function sendEmail(
   input: SendEmailInput
 ): Promise<SendEmailResult> {
+  if (env.BREVO_API_KEY) {
+    try {
+      const senderEmail =
+        env.EMAIL_FROM?.match(/<([^>]+)>/)?.[1] ||
+        (env.EMAIL_FROM && env.EMAIL_FROM.includes('@')
+          ? env.EMAIL_FROM
+          : env.SMTP_USER) ||
+        'no-reply@dineflow.app';
+      const senderName =
+        env.EMAIL_FROM?.replace(/<[^>]+>/, '').trim() || 'DineFlow';
+
+      const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': env.BREVO_API_KEY,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { name: senderName, email: senderEmail },
+          to: [{ email: input.to }],
+          subject: input.subject,
+          htmlContent: input.html,
+          textContent: input.text,
+        }),
+      });
+
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        const message = `Brevo HTTP ${res.status}: ${errBody}`;
+        console.error(`[Email] ${message}`);
+        return { sent: false, provider: 'brevo', error: message };
+      }
+
+      return { sent: true, provider: 'brevo' };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Brevo network error';
+      console.error(`[Email] Brevo send failed: ${message}`);
+      return { sent: false, provider: 'brevo', error: message };
+    }
+  }
+
   if (env.RESEND_API_KEY) {
     try {
       const fromAddress =

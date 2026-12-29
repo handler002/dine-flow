@@ -17,6 +17,7 @@ const envSchema = z.object({
   PAYMENT_GATEWAY_KEY_ID: z.string().optional().default(''),
   PAYMENT_GATEWAY_KEY_SECRET: z.string().optional().default(''),
   PAYMENT_WEBHOOK_SECRET: z.string().optional().default(''),
+  BREVO_API_KEY: z.string().optional().default(''),
   RESEND_API_KEY: z.string().optional().default(''),
   EMAIL_FROM: z.string().optional().default(''),
   SMTP_HOST: z.string().optional().default('smtp.gmail.com'),

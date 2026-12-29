@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  GripVertical,
   Link2,
   Pencil,
   Plus,
@@ -21,6 +22,7 @@ import {
 import { Badge, Button, DietaryIndicator, Modal } from '@/components/ui';
 import { ApiClientError, apiRequest } from '@/lib/api';
 import { getAdminSession } from '@/lib/admin-auth';
+import { uploadCompressedAdminImage } from '@/lib/image-upload';
 
 interface MenuGroup {
   id: string;
@@ -143,6 +145,8 @@ export default function AdminMenuPage() {
   const [newCatName, setNewCatName] = useState('');
   const [newCatGroupId, setNewCatGroupId] = useState('');
   const [newCatTaxId, setNewCatTaxId] = useState('');
+  const [draggedCatIdx, setDraggedCatIdx] = useState<number | null>(null);
+  const [dragOverCatIdx, setDragOverCatIdx] = useState<number | null>(null);
 
   const flashNotice = (msg: string) => {
     setNotice(msg);
@@ -265,48 +269,23 @@ export default function AdminMenuPage() {
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 2 * 1024 * 1024) {
-      setError('Image must be under 2 MB.');
-      return;
-    }
     const session = getAdminSession();
     if (!session) return;
 
     setUploadingImage(true);
     setError(null);
     try {
-      const sig = await apiRequest<{
-        api_key: string;
-        timestamp: number;
-        folder: string;
-        signature: string;
-        upload_url: string;
-      }>('/api/v1/admin/media/sign', {
-        method: 'POST',
+      const uploadedUrl = await uploadCompressedAdminImage({
+        file,
+        folder: 'menu',
         bearerToken: session.accessToken,
-        body: { folder: 'menu' },
+        maxWidth: 800,
       });
-
-      const form = new FormData();
-      form.append('file', file);
-      form.append('api_key', sig.api_key);
-      form.append('timestamp', String(sig.timestamp));
-      form.append('folder', sig.folder);
-      form.append('signature', sig.signature);
-
-      const uploadResp = await fetch(sig.upload_url, {
-        method: 'POST',
-        body: form,
-      });
-      const uploadJson = (await uploadResp.json()) as { secure_url?: string };
-      if (!uploadResp.ok || !uploadJson.secure_url) {
-        throw new Error('Cloudinary upload failed.');
-      }
-      setItemImageUrl(uploadJson.secure_url);
-      flashNotice('Dish photo uploaded.');
+      setItemImageUrl(uploadedUrl);
+      flashNotice('Dish photo compressed (<200 KB) & uploaded.');
     } catch (err) {
       setError(
-        err instanceof ApiClientError
+        err instanceof Error
           ? `${err.message} You can still paste an image URL below.`
           : 'Upload failed — you can paste an external image URL instead.'
       );
@@ -568,35 +547,35 @@ export default function AdminMenuPage() {
     }
   };
 
-  const moveCategory = async (index: number, delta: -1 | 1) => {
-    const targetIndex = index + delta;
-    if (targetIndex < 0 || targetIndex >= categories.length) return;
+  const reorderCategories = async (fromIndex: number, toIndex: number) => {
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= categories.length ||
+      toIndex >= categories.length
+    ) {
+      return;
+    }
     const session = getAdminSession();
     if (!session) return;
 
-    const currentCat = categories[index];
-    const swapCat = categories[targetIndex];
-    const currentOrder = currentCat.sort_order ?? index + 1;
-    const swapOrder = swapCat.sort_order ?? targetIndex + 1;
+    const reordered = [...categories];
+    const [moved] = reordered.splice(fromIndex, 1);
+    reordered.splice(toIndex, 0, moved);
+    setCategories(reordered);
 
     setSaving(true);
     try {
-      await Promise.all([
-        apiRequest(`/api/v1/admin/menu/categories/${currentCat.id}`, {
-          method: 'PATCH',
-          bearerToken: session.accessToken,
-          body: {
-            sort_order: swapOrder === currentOrder ? targetIndex + 1 : swapOrder,
-          },
-        }),
-        apiRequest(`/api/v1/admin/menu/categories/${swapCat.id}`, {
-          method: 'PATCH',
-          bearerToken: session.accessToken,
-          body: {
-            sort_order: swapOrder === currentOrder ? index + 1 : currentOrder,
-          },
-        }),
-      ]);
+      await Promise.all(
+        reordered.map((cat, idx) =>
+          apiRequest(`/api/v1/admin/menu/categories/${cat.id}`, {
+            method: 'PATCH',
+            bearerToken: session.accessToken,
+            body: { sort_order: idx + 1 },
+          })
+        )
+      );
       flashNotice('Category order updated.');
       await loadAll();
     } catch (err) {
@@ -605,9 +584,14 @@ export default function AdminMenuPage() {
           ? err.message
           : 'Could not reorder category.'
       );
+      await loadAll();
     } finally {
       setSaving(false);
     }
+  };
+
+  const moveCategory = async (index: number, delta: -1 | 1) => {
+    await reorderCategories(index, index + delta);
   };
 
   return (
@@ -956,15 +940,46 @@ export default function AdminMenuPage() {
                 Add Category
               </Button>
             </form>
+            <p className="text-xs text-slate-500">
+              Drag rows to reorder categories (or use the arrow buttons).
+            </p>
             <ul className="divide-y divide-slate-100 text-sm">
               {categories.map((c, idx) => (
                 <li
                   key={c.id}
-                  className="flex items-center justify-between gap-2 py-2.5"
+                  draggable={!saving}
+                  onDragStart={() => setDraggedCatIdx(idx)}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (dragOverCatIdx !== idx) setDragOverCatIdx(idx);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverCatIdx === idx) setDragOverCatIdx(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const from = draggedCatIdx;
+                    setDraggedCatIdx(null);
+                    setDragOverCatIdx(null);
+                    if (from !== null && from !== idx) {
+                      void reorderCategories(from, idx);
+                    }
+                  }}
+                  onDragEnd={() => {
+                    setDraggedCatIdx(null);
+                    setDragOverCatIdx(null);
+                  }}
+                  className={[
+                    'flex cursor-grab items-center justify-between gap-2 rounded-lg px-2 py-2.5 transition-colors active:cursor-grabbing',
+                    dragOverCatIdx === idx
+                      ? 'bg-amber-50 ring-2 ring-brand/40'
+                      : 'hover:bg-slate-50',
+                  ].join(' ')}
                 >
-                  <div className="min-w-0">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <GripVertical className="h-4 w-4 shrink-0 text-slate-400" />
                     <span className="font-medium text-slate-800">{c.name}</span>
-                    <span className="ml-2 text-xs text-slate-500">
+                    <span className="text-xs text-slate-500">
                       {c.group?.name ?? ''}
                       {c.tax_slab ? ` · ${c.tax_slab.name}` : ''}
                     </span>

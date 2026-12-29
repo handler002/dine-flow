@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import {
   ApiErrorCode,
   type CreateStaffInput,
+  type DisableTwoFactorInput,
   type ForgotPasswordInput,
   type ManagerVerifyPinInput,
   type OwnerLoginInput,
@@ -10,6 +11,8 @@ import {
   type ResetPasswordInput,
   Role as SharedRole,
   type StaffPinSwitchInput,
+  type TwoFactorCodeInput,
+  type VerifyTwoFactorLoginInput,
 } from '@food-platform/shared';
 import { InvoiceDocType, Role } from '@prisma/client';
 import bcrypt from 'bcryptjs';
@@ -20,6 +23,9 @@ import {
   signManagerOverrideToken,
   signStaffPinSessionToken,
   signStaffPortalToken,
+  signTwoFactorChallengeToken,
+  type TwoFactorChallengePayload,
+  verifyJwt,
 } from '../../utils/auth-tokens.js';
 import {
   buildPasswordResetEmailContent,
@@ -27,6 +33,11 @@ import {
   sendEmail,
 } from '../../utils/email.js';
 import { pinAttemptGuard } from '../../utils/pin-lockout.js';
+import {
+  buildTotpOtpAuthUrl,
+  generateBase32Secret,
+  verifyTotpCode,
+} from '../../utils/totp.js';
 
 function slugifyRestaurantName(name: string): string {
   const base = name
@@ -174,6 +185,25 @@ export async function loginOwnerOrManager(input: OwnerLoginInput) {
     );
   }
 
+  if (staff.two_factor_enabled && staff.two_factor_secret) {
+    const twoFactorToken = signTwoFactorChallengeToken({
+      staffId: staff.id,
+      restaurantId: staff.restaurant_id,
+      role: staff.role as SharedRole,
+    });
+
+    return {
+      requires_two_factor: true as const,
+      two_factor_token: twoFactorToken,
+      staff: {
+        id: staff.id,
+        full_name: staff.full_name,
+        email: staff.email,
+        role: staff.role,
+      },
+    };
+  }
+
   const accessToken = signStaffPortalToken({
     staffId: staff.id,
     restaurantId: staff.restaurant_id,
@@ -181,6 +211,7 @@ export async function loginOwnerOrManager(input: OwnerLoginInput) {
   });
 
   return {
+    requires_two_factor: false as const,
     access_token: accessToken,
     restaurant_id: staff.restaurant_id,
     onboarding_completed: staff.restaurant.onboarding_completed,
@@ -192,6 +223,193 @@ export async function loginOwnerOrManager(input: OwnerLoginInput) {
       role: staff.role,
     },
   };
+}
+
+export async function verifyTwoFactorLogin(input: VerifyTwoFactorLoginInput) {
+  let payload: TwoFactorChallengePayload;
+  try {
+    payload = verifyJwt<TwoFactorChallengePayload>(input.two_factor_token);
+  } catch {
+    throw new AppError(
+      401,
+      ApiErrorCode.UNAUTHORIZED,
+      'Two-factor login session expired. Please sign in again.'
+    );
+  }
+
+  if (payload.token_kind !== 'TWO_FACTOR_CHALLENGE') {
+    throw new AppError(
+      401,
+      ApiErrorCode.UNAUTHORIZED,
+      'Invalid two-factor challenge token.'
+    );
+  }
+
+  const lockoutKey = `totp:${payload.sub}`;
+  pinAttemptGuard.assertAllowed(lockoutKey);
+
+  const staff = await prisma.staffUser.findUnique({
+    where: { id: payload.sub },
+    include: {
+      restaurant: {
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          onboarding_completed: true,
+          currency_code: true,
+          timezone: true,
+        },
+      },
+    },
+  });
+
+  if (
+    !staff ||
+    !staff.is_active ||
+    !staff.two_factor_enabled ||
+    !staff.two_factor_secret ||
+    (staff.role !== Role.OWNER && staff.role !== Role.MANAGER)
+  ) {
+    throw new AppError(
+      401,
+      ApiErrorCode.UNAUTHORIZED,
+      'Two-factor authentication is not active for this account.'
+    );
+  }
+
+  if (!verifyTotpCode(staff.two_factor_secret, input.code)) {
+    pinAttemptGuard.recordFailure(lockoutKey);
+    throw new AppError(
+      401,
+      ApiErrorCode.UNAUTHORIZED,
+      'Invalid 6-digit authenticator code.'
+    );
+  }
+
+  pinAttemptGuard.reset(lockoutKey);
+
+  const accessToken = signStaffPortalToken({
+    staffId: staff.id,
+    restaurantId: staff.restaurant_id,
+    role: staff.role as SharedRole,
+  });
+
+  return {
+    requires_two_factor: false as const,
+    access_token: accessToken,
+    restaurant_id: staff.restaurant_id,
+    onboarding_completed: staff.restaurant.onboarding_completed,
+    restaurant: staff.restaurant,
+    staff: {
+      id: staff.id,
+      full_name: staff.full_name,
+      email: staff.email,
+      role: staff.role,
+    },
+  };
+}
+
+export async function getTwoFactorStatus(staffId: string) {
+  const staff = await prisma.staffUser.findUnique({
+    where: { id: staffId },
+    select: { two_factor_enabled: true, email: true },
+  });
+  if (!staff) {
+    throw new AppError(404, ApiErrorCode.NOT_FOUND, 'Staff account not found.');
+  }
+  return {
+    two_factor_enabled: staff.two_factor_enabled,
+    email: staff.email,
+  };
+}
+
+export async function setupTwoFactor(staffId: string) {
+  const staff = await prisma.staffUser.findUnique({
+    where: { id: staffId },
+    select: { id: true, email: true, full_name: true, role: true },
+  });
+  if (!staff || (staff.role !== Role.OWNER && staff.role !== Role.MANAGER)) {
+    throw new AppError(403, ApiErrorCode.FORBIDDEN, 'Manager or Owner role required.');
+  }
+
+  const secret = generateBase32Secret(20);
+  await prisma.staffUser.update({
+    where: { id: staff.id },
+    data: { two_factor_secret: secret },
+  });
+
+  const otpauthUrl = buildTotpOtpAuthUrl({
+    email: staff.email || staff.full_name,
+    issuer: 'DineFlow',
+    secret,
+  });
+
+  return {
+    secret,
+    otpauth_url: otpauthUrl,
+  };
+}
+
+export async function enableTwoFactor(
+  staffId: string,
+  input: TwoFactorCodeInput
+) {
+  const staff = await prisma.staffUser.findUnique({
+    where: { id: staffId },
+    select: { id: true, two_factor_secret: true },
+  });
+  if (!staff || !staff.two_factor_secret) {
+    throw new AppError(
+      400,
+      ApiErrorCode.VALIDATION_ERROR,
+      'Start 2FA setup first before verifying a code.'
+    );
+  }
+
+  if (!verifyTotpCode(staff.two_factor_secret, input.code)) {
+    throw new AppError(
+      400,
+      ApiErrorCode.VALIDATION_ERROR,
+      'Incorrect 6-digit code. Check your phone clock and try again.'
+    );
+  }
+
+  await prisma.staffUser.update({
+    where: { id: staff.id },
+    data: { two_factor_enabled: true },
+  });
+
+  return { ok: true, two_factor_enabled: true };
+}
+
+export async function disableTwoFactor(
+  staffId: string,
+  input: DisableTwoFactorInput
+) {
+  const staff = await prisma.staffUser.findUnique({
+    where: { id: staffId },
+    select: { id: true, password_hash: true },
+  });
+  if (!staff || !staff.password_hash) {
+    throw new AppError(404, ApiErrorCode.NOT_FOUND, 'Account not found.');
+  }
+
+  const valid = await bcrypt.compare(input.password, staff.password_hash);
+  if (!valid) {
+    throw new AppError(
+      401,
+      ApiErrorCode.UNAUTHORIZED,
+      'Incorrect password. 2FA remains enabled.'
+    );
+  }
+
+  await prisma.staffUser.update({
+    where: { id: staff.id },
+    data: { two_factor_enabled: false, two_factor_secret: null },
+  });
+
+  return { ok: true, two_factor_enabled: false };
 }
 
 export async function requestPasswordReset(input: ForgotPasswordInput) {

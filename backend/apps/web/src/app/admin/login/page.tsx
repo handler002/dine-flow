@@ -8,7 +8,8 @@ import { Button } from '@/components/ui';
 import { ApiClientError, apiRequest } from '@/lib/api';
 import { setAdminSession } from '@/lib/admin-auth';
 
-interface LoginResponse {
+interface LoginSuccessResponse {
+  requires_two_factor?: false;
   access_token: string;
   restaurant_id: string;
   onboarding_completed: boolean;
@@ -27,6 +28,19 @@ interface LoginResponse {
   };
 }
 
+type LoginResponse =
+  | LoginSuccessResponse
+  | {
+      requires_two_factor: true;
+      two_factor_token: string;
+      staff: {
+        id: string;
+        full_name: string;
+        email: string | null;
+        role: string;
+      };
+    };
+
 export default function AdminLoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
@@ -35,6 +49,8 @@ export default function AdminLoginPage() {
   const [submitted, setSubmitted] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [twoFactorToken, setTwoFactorToken] = useState<string | null>(null);
+  const [twoFactorCode, setTwoFactorCode] = useState('');
 
   const parsed = ownerLoginSchema.safeParse({ email, password });
   const fieldErrors: Record<string, string> = {};
@@ -54,6 +70,23 @@ export default function AdminLoginPage() {
   const showPasswordError =
     (touched.password || submitted) && fieldErrors.password;
 
+  const completeLogin = (data: LoginSuccessResponse) => {
+    setAdminSession({
+      accessToken: data.access_token,
+      restaurantId: data.restaurant_id,
+      onboardingCompleted: data.onboarding_completed,
+      restaurant: data.restaurant,
+      staff: data.staff,
+    });
+    if (data.staff.role === 'KITCHEN') {
+      router.push('/kds');
+    } else if (data.staff.role === 'WAITER_CASHIER') {
+      router.push('/staff');
+    } else {
+      router.push(data.onboarding_completed ? '/admin' : '/admin/onboarding');
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitted(true);
@@ -68,27 +101,47 @@ export default function AdminLoginPage() {
         body: parsed.data,
       });
 
-      setAdminSession({
-        accessToken: data.access_token,
-        restaurantId: data.restaurant_id,
-        onboardingCompleted: data.onboarding_completed,
-        restaurant: data.restaurant,
-        staff: data.staff,
-      });
-
-      if (data.staff.role === 'KITCHEN') {
-        router.push('/kds');
-      } else if (data.staff.role === 'WAITER_CASHIER') {
-        router.push('/staff');
-      } else {
-        router.push(data.onboarding_completed ? '/admin' : '/admin/onboarding');
+      if (data.requires_two_factor) {
+        setTwoFactorToken(data.two_factor_token);
+        setTwoFactorCode('');
+        return;
       }
+
+      completeLogin(data);
     } catch (err) {
       if (err instanceof ApiClientError) {
         setServerError(err.message);
       } else {
         setServerError('Unable to reach server. Is apps/api running?');
       }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyTwoFactor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!twoFactorToken) return;
+    setServerError(null);
+    setLoading(true);
+    try {
+      const data = await apiRequest<LoginSuccessResponse>(
+        '/api/v1/auth/owner/verify-2fa',
+        {
+          method: 'POST',
+          body: {
+            two_factor_token: twoFactorToken,
+            code: twoFactorCode.trim(),
+          },
+        }
+      );
+      completeLogin(data);
+    } catch (err) {
+      setServerError(
+        err instanceof ApiClientError
+          ? err.message
+          : 'Invalid 6-digit authenticator code.'
+      );
     } finally {
       setLoading(false);
     }
@@ -102,10 +155,12 @@ export default function AdminLoginPage() {
             DF
           </span>
           <h1 className="mt-4 text-2xl font-bold text-slate-900">
-            Owner &amp; Manager Login
+            {twoFactorToken ? 'Two-Factor Verification' : 'Owner & Manager Login'}
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Sign in to manage your menu, tables, staff PINs, and reports.
+            {twoFactorToken
+              ? 'Enter the 6-digit code from your Authenticator app.'
+              : 'Sign in to manage your menu, tables, staff PINs, and reports.'}
           </p>
         </div>
 
@@ -115,6 +170,48 @@ export default function AdminLoginPage() {
           </div>
         )}
 
+        {twoFactorToken ? (
+          <form onSubmit={handleVerifyTwoFactor} className="space-y-4">
+            <div>
+              <label
+                htmlFor="login-2fa"
+                className="block text-sm font-medium text-slate-700"
+              >
+                6-Digit Authenticator Code
+              </label>
+              <input
+                id="login-2fa"
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                autoFocus
+                required
+                value={twoFactorCode}
+                onChange={(e) =>
+                  setTwoFactorCode(e.target.value.replace(/\D/g, ''))
+                }
+                placeholder="123456"
+                className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-center font-mono text-lg tracking-widest outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+              />
+            </div>
+
+            <Button type="submit" fullWidth size="lg" isLoading={loading}>
+              Verify &amp; Sign In
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              fullWidth
+              onClick={() => {
+                setTwoFactorToken(null);
+                setTwoFactorCode('');
+                setServerError(null);
+              }}
+            >
+              Back to Email &amp; Password
+            </Button>
+          </form>
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           <div>
             <label
@@ -174,6 +271,7 @@ export default function AdminLoginPage() {
             Sign In
           </Button>
         </form>
+        )}
 
         <p className="mt-6 text-center text-sm text-slate-600">
           Setting up a new restaurant?{' '}

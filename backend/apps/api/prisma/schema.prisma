@@ -268,6 +268,7 @@ model Restaurant {
   inventory_batches  InventoryBatch[]
   recipe_ingredients RecipeIngredient[]
   stock_movements    StockMovement[]
+  uploaded_media     UploadedMedia[]
 
   @@map("restaurants")
 }
@@ -339,6 +340,8 @@ model StaffUser {
   password_hash             String?
   password_reset_token_hash String?
   password_reset_expires_at DateTime? @db.Timestamptz(6)
+  two_factor_enabled        Boolean   @default(false)
+  two_factor_secret         String?
   pin_hash                  String
   role                 Role
   assigned_station_ids Json?
@@ -1096,4 +1099,23 @@ model StockMovement {
   @@index([raw_material_id, created_at])
   @@index([order_id])
   @@map("stock_movements")
+}
+
+// ==========================================
+// 9. HOSTED MEDIA FALLBACK (NO-CLOUDINARY MODE)
+// ==========================================
+
+model UploadedMedia {
+  id            String     @id @default(cuid())
+  restaurant_id String
+  folder        String     @default("menu")
+  mime_type     String
+  data_base64   String     @db.Text
+  size_bytes    Int
+  created_at    DateTime   @default(now()) @db.Timestamptz(6)
+
+  restaurant Restaurant @relation(fields: [restaurant_id], references: [id], onDelete: Cascade)
+
+  @@index([restaurant_id, created_at])
+  @@map("uploaded_media")
 }

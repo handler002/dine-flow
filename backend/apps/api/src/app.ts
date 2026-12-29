@@ -19,7 +19,7 @@ import {
 import { cashDrawerRouter } from './modules/cash-drawer/cash-drawer.routes.js';
 import { adminInventoryRouter } from './modules/inventory/inventory.routes.js';
 import { kdsRouter } from './modules/kds/kds.routes.js';
-import { adminMediaRouter } from './modules/media/media.routes.js';
+import { adminMediaRouter, publicMediaRouter } from './modules/media/media.routes.js';
 import { adminMenuRouter, kdsStockRouter } from './modules/menu/menu.routes.js';
 import { ordersRouter, staffOrdersRouter } from './modules/orders/orders.routes.js';
 import { publicRouter } from './modules/public/public.routes.js';
@@ -35,6 +35,7 @@ import { adminTablesRouter } from './modules/tables/tables.routes.js';
 
 export function createApp() {
   const app = express();
+  app.set('trust proxy', 1);
 
   app.use(helmet());
   app.use(
@@ -101,6 +102,7 @@ export function createApp() {
   app.use('/api/v1/public', publicRouter);
   app.use('/api/v1/public', publicTakeawayRouter);
   app.use('/api/v1/public', publicFeedbackRouter);
+  app.use('/api/v1/public', publicMediaRouter);
   app.use('/api/v1/sessions', sessionsRouter);
   app.use('/api/v1/orders', ordersRouter);
   app.use('/api/v1/staff', staffOrdersRouter);

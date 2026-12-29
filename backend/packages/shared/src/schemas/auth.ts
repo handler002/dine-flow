@@ -65,6 +65,25 @@ export const updateStaffSchema = z.object({
   is_active: z.boolean().optional(),
 });
 
+export const twoFactorCodeSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Authenticator code must be 6 digits'),
+});
+
+export const verifyTwoFactorLoginSchema = z.object({
+  two_factor_token: z.string().min(10),
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Authenticator code must be 6 digits'),
+});
+
+export const disableTwoFactorSchema = z.object({
+  password: z.string().min(1),
+});
+
 export type OwnerRegisterInput = z.infer<typeof ownerRegisterSchema>;
 export type OwnerLoginInput = z.infer<typeof ownerLoginSchema>;
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
@@ -74,3 +93,6 @@ export type StaffPinSwitchInput = z.infer<typeof staffPinSwitchSchema>;
 export type ManagerVerifyPinInput = z.infer<typeof managerVerifyPinSchema>;
 export type CreateStaffInput = z.infer<typeof createStaffSchema>;
 export type UpdateStaffInput = z.infer<typeof updateStaffSchema>;
+export type TwoFactorCodeInput = z.infer<typeof twoFactorCodeSchema>;
+export type VerifyTwoFactorLoginInput = z.infer<typeof verifyTwoFactorLoginSchema>;
+export type DisableTwoFactorInput = z.infer<typeof disableTwoFactorSchema>;

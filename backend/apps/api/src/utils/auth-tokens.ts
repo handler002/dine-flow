@@ -6,7 +6,15 @@ export type AuthTokenKind =
   | 'STAFF_PORTAL'
   | 'STAFF_PIN_SESSION'
   | 'MANAGER_OVERRIDE'
-  | 'GUEST_SESSION';
+  | 'GUEST_SESSION'
+  | 'TWO_FACTOR_CHALLENGE';
+
+export interface TwoFactorChallengePayload {
+  sub: string;
+  restaurant_id: string;
+  role: Role;
+  token_kind: 'TWO_FACTOR_CHALLENGE';
+}
 
 export interface StaffJwtPayload {
   sub: string;
@@ -97,6 +105,23 @@ export function signGuestSessionToken(payload: {
     } satisfies GuestSessionJwtPayload,
     env.JWT_SECRET,
     { algorithm: 'HS256', expiresIn: '12h' }
+  );
+}
+
+export function signTwoFactorChallengeToken(payload: {
+  staffId: string;
+  restaurantId: string;
+  role: Role;
+}): string {
+  return jwt.sign(
+    {
+      sub: payload.staffId,
+      restaurant_id: payload.restaurantId,
+      role: payload.role,
+      token_kind: 'TWO_FACTOR_CHALLENGE',
+    } satisfies TwoFactorChallengePayload,
+    env.JWT_SECRET,
+    { algorithm: 'HS256', expiresIn: '5m' }
   );
 }
 

@@ -1,9 +1,17 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { PauseCircle, PlayCircle, Plus, TabletSmartphone, Trash2 } from 'lucide-react';
+import {
+  PauseCircle,
+  PlayCircle,
+  Plus,
+  TabletSmartphone,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { formatMoney } from '@food-platform/shared';
 import { OperatingHoursEditor } from '@/components/admin/OperatingHoursEditor';
+import { TwoFactorCard } from '@/components/admin/TwoFactorCard';
 import { Badge, Button, Modal } from '@/components/ui';
 import { ApiClientError, apiRequest } from '@/lib/api';
 import {
@@ -12,6 +20,7 @@ import {
   getRegisteredDeviceMeta,
   setRegisteredDevice,
 } from '@/lib/admin-auth';
+import { uploadCompressedAdminImage } from '@/lib/image-upload';
 import { createDefaultWeekHours, type OperatingHourDraft } from '@/lib/time';
 
 interface TaxComponent {
@@ -37,6 +46,7 @@ interface RestaurantData {
   city: string | null;
   state: string | null;
   postal_code: string | null;
+  logo_url: string | null;
   brand_color_hex: string;
   currency_code: string;
   fy_start_day: number;
@@ -77,6 +87,8 @@ export default function AdminSettingsPage() {
   const [city, setCity] = useState('');
   const [stateName, setStateName] = useState('');
   const [postalCode, setPostalCode] = useState('');
+  const [logoUrl, setLogoUrl] = useState('');
+  const [uploadingLogo, setUploadingLogo] = useState(false);
   const [brandColor, setBrandColor] = useState('#ea580c');
   const [currencyCode, setCurrencyCode] = useState('INR');
   const [fyStartDay, setFyStartDay] = useState(1);
@@ -139,6 +151,7 @@ export default function AdminSettingsPage() {
       setCity(r.city ?? '');
       setStateName(r.state ?? '');
       setPostalCode(r.postal_code ?? '');
+      setLogoUrl(r.logo_url ?? '');
       setBrandColor(r.brand_color_hex);
       setCurrencyCode(r.currency_code);
       setFyStartDay(r.fy_start_day);
@@ -177,6 +190,29 @@ export default function AdminSettingsPage() {
     setTimeout(() => setMessage(null), 4000);
   };
 
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const session = getAdminSession();
+    if (!session) return;
+    setUploadingLogo(true);
+    setError(null);
+    try {
+      const url = await uploadCompressedAdminImage({
+        file,
+        folder: 'logo',
+        bearerToken: session.accessToken,
+        maxWidth: 400,
+      });
+      setLogoUrl(url);
+      showSuccess('Logo uploaded. Click Save Profile to publish.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Logo upload failed.');
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
   const saveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     const session = getAdminSession();
@@ -196,6 +232,7 @@ export default function AdminSettingsPage() {
           city: city.trim() || undefined,
           state: stateName.trim() || undefined,
           postal_code: postalCode.trim() || undefined,
+          logo_url: logoUrl.trim() || null,
           brand_color_hex: brandColor,
           fy_start_day: fyStartDay,
         },
@@ -451,7 +488,7 @@ export default function AdminSettingsPage() {
             { id: 'profile', label: 'Profile & Brand' },
             { id: 'hours', label: 'Operating Hours' },
             { id: 'taxes', label: 'Tax Slabs & GST' },
-            { id: 'operations', label: 'Pause & Devices' },
+            { id: 'operations', label: 'Pause, Devices & 2FA' },
           ] as const
         ).map((tab) => (
           <button
@@ -573,6 +610,38 @@ export default function AdminSettingsPage() {
                 <span className="font-mono text-xs text-slate-600">
                   {brandColor}
                 </span>
+              </div>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-sm font-medium text-slate-700">
+                Restaurant Logo (Upload or URL)
+              </label>
+              <div className="mt-1.5 flex flex-wrap items-center gap-3">
+                {logoUrl && (
+                  <img
+                    src={logoUrl}
+                    alt="Store logo preview"
+                    className="h-12 w-12 rounded-xl border border-slate-200 object-cover"
+                  />
+                )}
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                  <Upload className="h-3.5 w-3.5" />
+                  {uploadingLogo ? 'Compressing & Uploading...' : 'Upload Logo'}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    disabled={uploadingLogo}
+                    onChange={handleLogoUpload}
+                  />
+                </label>
+                <input
+                  type="url"
+                  value={logoUrl}
+                  onChange={(e) => setLogoUrl(e.target.value)}
+                  placeholder="https://... or upload above"
+                  className="min-w-[220px] flex-1 rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                />
               </div>
             </div>
           </div>
@@ -708,6 +777,8 @@ export default function AdminSettingsPage() {
 
       {activeTab === 'operations' && (
         <div className="space-y-6">
+          <TwoFactorCard />
+
           {/* Emergency Pause & Controls */}
           <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
