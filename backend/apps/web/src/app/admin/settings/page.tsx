@@ -18,6 +18,7 @@ import {
   clearRegisteredDevice,
   getAdminSession,
   getRegisteredDeviceMeta,
+  setAdminSession,
   setRegisteredDevice,
 } from '@/lib/admin-auth';
 import { uploadCompressedAdminImage } from '@/lib/image-upload';
@@ -235,6 +236,17 @@ export default function AdminSettingsPage() {
           logo_url: logoUrl.trim() || null,
           brand_color_hex: brandColor,
           fy_start_day: fyStartDay,
+        },
+      });
+      setAdminSession({
+        ...session,
+        restaurant: {
+          id: session.restaurant?.id ?? session.restaurantId,
+          name: name.trim(),
+          slug: session.restaurant?.slug,
+          logo_url: logoUrl.trim() || null,
+          currency_code: session.restaurant?.currency_code,
+          timezone: session.restaurant?.timezone,
         },
       });
       showSuccess('Restaurant profile updated.');

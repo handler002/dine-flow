@@ -1,16 +1,37 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ChefHat, QrCode, ShoppingBag, ShieldCheck, Store } from 'lucide-react';
 import { formatMoney } from '@food-platform/shared';
 import { Badge, Button, DietaryIndicator, Modal } from '@/components/ui';
+import { apiRequest } from '@/lib/api';
 
 export default function HomePage() {
   const router = useRouter();
   const [tableModalOpen, setTableModalOpen] = useState(false);
   const [tableCodeInput, setTableCodeInput] = useState('');
+  const [brandName, setBrandName] = useState('DineFlow');
+  const [brandLogoUrl, setBrandLogoUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest<{ restaurant?: { name?: string; logo_url?: string | null } }>(
+      '/api/v1/public/bootstrap'
+    )
+      .then((res) => {
+        if (!active) return;
+        if (res.restaurant?.name) setBrandName(res.restaurant.name);
+        if (res.restaurant?.logo_url) setBrandLogoUrl(res.restaurant.logo_url);
+      })
+      .catch(() => {
+        // Keep static fallback branding when API is unavailable.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleOpenTable = (e: React.FormEvent) => {
     e.preventDefault();
@@ -23,9 +44,18 @@ export default function HomePage() {
     <div className="min-h-screen bg-gradient-to-b from-orange-50 via-white to-slate-50">
       <div className="mx-auto max-w-2xl px-4 py-10 sm:py-16">
         <div className="text-center">
+          {brandLogoUrl && (
+            <div className="mb-4 flex justify-center">
+              <img
+                src={brandLogoUrl}
+                alt={brandName}
+                className="h-16 w-16 rounded-2xl border border-slate-200 bg-white object-contain p-1 shadow-sm"
+              />
+            </div>
+          )}
           <Badge variant="brand">In-Restaurant Self Ordering</Badge>
           <h1 className="mt-4 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
-            Welcome to DineFlow
+            Welcome to {brandName}
           </h1>
           <p className="mt-2 text-base text-slate-600">
             Scan your table QR sticker to order at your seat, or start a

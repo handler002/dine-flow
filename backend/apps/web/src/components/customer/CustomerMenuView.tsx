@@ -753,19 +753,28 @@ export function CustomerMenuView({ mode, tableToken }: CustomerMenuViewProps) {
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
         <div className="mx-auto max-w-3xl px-4 py-3">
           <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant={mode === OrderType.DINE_IN ? 'brand' : 'info'}>
-                  {mode === OrderType.DINE_IN
-                    ? `Ordering for: ${tableMeta?.table_name ?? 'Table'}${
-                        tableMeta?.floor_name ? ` (${tableMeta.floor_name})` : ''
-                      }`
-                    : 'Takeaway — Self Pickup'}
-                </Badge>
+            <div className="flex min-w-0 items-center gap-2.5">
+              {restaurant?.logo_url && (
+                <img
+                  src={restaurant.logo_url}
+                  alt={restaurant.name}
+                  className="h-9 w-9 shrink-0 rounded-lg border border-slate-200 bg-white object-contain p-0.5"
+                />
+              )}
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant={mode === OrderType.DINE_IN ? 'brand' : 'info'}>
+                    {mode === OrderType.DINE_IN
+                      ? `Ordering for: ${tableMeta?.table_name ?? 'Table'}${
+                          tableMeta?.floor_name ? ` (${tableMeta.floor_name})` : ''
+                        }`
+                      : 'Takeaway — Self Pickup'}
+                  </Badge>
+                </div>
+                <h1 className="mt-1 truncate text-lg font-bold text-slate-900">
+                  {restaurant?.name ?? 'Loading Menu...'}
+                </h1>
               </div>
-              <h1 className="mt-1 truncate text-lg font-bold text-slate-900">
-                {restaurant?.name ?? 'Loading Menu...'}
-              </h1>
             </div>
 
             <div className="flex shrink-0 items-center gap-2">

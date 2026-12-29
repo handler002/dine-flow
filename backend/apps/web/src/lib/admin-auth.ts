@@ -12,6 +12,7 @@ export interface StoredAdminSession {
     id: string;
     name: string;
     slug?: string;
+    logo_url?: string | null;
     currency_code?: string;
     timezone?: string;
   };

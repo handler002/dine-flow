@@ -78,6 +78,7 @@ export default function AdminLayout({
   return (
     <AdminSidebar
       restaurantName={session.restaurant?.name}
+      logoUrl={session.restaurant?.logo_url}
       staffName={session.staff.full_name}
       staffRole={session.staff.role}
     >

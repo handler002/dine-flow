@@ -37,6 +37,7 @@ export default function AdminTablesPage() {
   const [takeawayQr, setTakeawayQr] = useState<string>('');
   const [origin, setOrigin] = useState('http://localhost:3000');
   const [restaurantName, setRestaurantName] = useState('DineFlow Restaurant');
+  const [restaurantLogoUrl, setRestaurantLogoUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +61,9 @@ export default function AdminTablesPage() {
     const session = getAdminSession();
     if (session?.restaurant?.name) {
       setRestaurantName(session.restaurant.name);
+    }
+    if (session?.restaurant?.logo_url) {
+      setRestaurantLogoUrl(session.restaurant.logo_url);
     }
   }, []);
 
@@ -89,10 +93,22 @@ export default function AdminTablesPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await apiRequest<{ floors: FloorZone[] }>(
-        '/api/v1/admin/tables',
-        { bearerToken: session.accessToken }
-      );
+      const [res, restRes] = await Promise.all([
+        apiRequest<{ floors: FloorZone[] }>(
+          '/api/v1/admin/tables',
+          { bearerToken: session.accessToken }
+        ),
+        apiRequest<{ restaurant?: { name?: string; logo_url?: string | null } }>(
+          '/api/v1/admin/restaurant',
+          { bearerToken: session.accessToken }
+        ).catch(() => null),
+      ]);
+      if (restRes?.restaurant?.name) {
+        setRestaurantName(restRes.restaurant.name);
+      }
+      if (restRes?.restaurant && 'logo_url' in restRes.restaurant) {
+        setRestaurantLogoUrl(restRes.restaurant.logo_url ?? null);
+      }
       const loaded = res.floors ?? [];
       setFloors(loaded);
       if (loaded.length > 0 && !tableFloorId) {
@@ -215,8 +231,44 @@ export default function AdminTablesPage() {
 
     ctx.fillStyle = '#0f172a';
     ctx.font = 'bold 24px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(restaurantName, 220, 56);
+
+    let logoDrawn = false;
+    if (restaurantLogoUrl) {
+      try {
+        const logoImg = await new Promise<HTMLImageElement | null>((resolve) => {
+          const img = new window.Image();
+          img.crossOrigin = 'anonymous';
+          const timer = window.setTimeout(() => resolve(null), 1500);
+          img.onload = () => {
+            window.clearTimeout(timer);
+            resolve(img);
+          };
+          img.onerror = () => {
+            window.clearTimeout(timer);
+            resolve(null);
+          };
+          img.src = restaurantLogoUrl;
+        });
+        if (logoImg) {
+          const logoSize = 32;
+          const gap = 10;
+          const textWidth = Math.min(ctx.measureText(restaurantName).width, 320);
+          const totalWidth = logoSize + gap + textWidth;
+          const startX = Math.max(20, (canvas.width - totalWidth) / 2);
+          ctx.drawImage(logoImg, startX, 29, logoSize, logoSize);
+          ctx.textAlign = 'left';
+          ctx.fillText(restaurantName, startX + logoSize + gap, 54, 320);
+          logoDrawn = true;
+        }
+      } catch {
+        // Fallback to text-only header if cross-origin logo cannot be drawn onto canvas.
+      }
+    }
+
+    if (!logoDrawn) {
+      ctx.textAlign = 'center';
+      ctx.fillText(restaurantName, 220, 56);
+    }
 
     ctx.fillStyle = '#ea580c';
     ctx.font = 'bold 30px sans-serif';
@@ -309,7 +361,16 @@ export default function AdminTablesPage() {
 
         <div className="flex items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div>
-            <Badge variant="info">Counter Poster</Badge>
+            <div className="flex items-center gap-2">
+              {restaurantLogoUrl && (
+                <img
+                  src={restaurantLogoUrl}
+                  alt={restaurantName}
+                  className="h-7 w-7 rounded-md border border-slate-200 bg-white object-contain p-0.5"
+                />
+              )}
+              <Badge variant="info">Counter Poster</Badge>
+            </div>
             <h2 className="mt-2 text-base font-semibold text-slate-900">
               Takeaway Self-Pickup QR
             </h2>
@@ -376,9 +437,18 @@ export default function AdminTablesPage() {
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <h3 className="text-base font-bold text-slate-900">
-                        {tbl.table_name}
-                      </h3>
+                      <div className="flex items-center gap-2">
+                        {restaurantLogoUrl && (
+                          <img
+                            src={restaurantLogoUrl}
+                            alt={restaurantName}
+                            className="h-6 w-6 rounded border border-slate-200 bg-white object-contain p-0.5"
+                          />
+                        )}
+                        <h3 className="text-base font-bold text-slate-900">
+                          {tbl.table_name}
+                        </h3>
+                      </div>
                       <p className="text-xs text-slate-500">
                         {tbl.seat_capacity} seats · Token:{' '}
                         <span className="font-mono">{tbl.qr_token}</span>

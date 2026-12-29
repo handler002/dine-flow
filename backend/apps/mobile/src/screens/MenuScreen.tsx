@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Modal,
   Pressable,
   ScrollView,
@@ -672,9 +673,30 @@ export function MenuScreen({
           <Text style={styles.backText}>← Modes</Text>
         </Pressable>
         <View style={styles.topCenter}>
-          <Text style={styles.topTitle} numberOfLines={1}>
-            {restaurant?.name || 'DineFlow Menu'}
-          </Text>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+            }}
+          >
+            {restaurant?.logo_url ? (
+              <Image
+                source={{ uri: restaurant.logo_url }}
+                style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: 6,
+                  backgroundColor: '#ffffff',
+                }}
+                resizeMode="contain"
+              />
+            ) : null}
+            <Text style={[styles.topTitle, { flexShrink: 1 }]} numberOfLines={1}>
+              {restaurant?.name || 'DineFlow Menu'}
+            </Text>
+          </View>
           <Text style={styles.topSub}>
             {mode === OrderType.DINE_IN
               ? `Dine-In · ${tableInfo?.table_name || tableToken || 'Table'}`

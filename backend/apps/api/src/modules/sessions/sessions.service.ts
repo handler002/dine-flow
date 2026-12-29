@@ -41,6 +41,7 @@ export async function getSessionHub(
         select: {
           id: true,
           name: true,
+          logo_url: true,
           currency_code: true,
           tax_inclusive_pricing: true,
         },
@@ -148,7 +149,7 @@ export async function getPublicTakeawayOrder(
       placed_by_device_token: deviceToken,
     },
     include: {
-      restaurant: { select: { id: true, name: true, currency_code: true } },
+      restaurant: { select: { id: true, name: true, logo_url: true, currency_code: true } },
       items: { include: { modifiers: true } },
       invoices: {
         orderBy: { issued_at: 'desc' },

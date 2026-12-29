@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Image,
   ScrollView,
   StyleSheet,
   Text,
@@ -101,6 +102,19 @@ export function ModeEntryScreen({
             }
           />
         </View>
+        {restaurant?.logo_url ? (
+          <Image
+            source={{ uri: restaurant.logo_url }}
+            style={{
+              width: 52,
+              height: 52,
+              borderRadius: 12,
+              marginBottom: 10,
+              backgroundColor: '#ffffff',
+            }}
+            resizeMode="contain"
+          />
+        ) : null}
         <Text style={styles.brandName}>
           {restaurant?.name || 'DineFlow Guest App'}
         </Text>

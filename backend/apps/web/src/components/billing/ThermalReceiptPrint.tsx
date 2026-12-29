@@ -5,6 +5,7 @@ import { formatMoney } from '@food-platform/shared';
 
 export interface PrintableReceiptData {
   restaurantName: string;
+  restaurantLogoUrl?: string | null;
   gstNumber?: string | null;
   fssaiNumber?: string | null;
   invoiceNumber: string;
@@ -37,6 +38,13 @@ export function ThermalReceiptPrint({
   return (
     <div className="print-only-receipt mx-auto rounded-xl border border-dashed border-slate-300 bg-white p-4 text-xs text-slate-900">
       <div className="border-b border-dashed border-slate-300 pb-2 text-center">
+        {receipt.restaurantLogoUrl && (
+          <img
+            src={receipt.restaurantLogoUrl}
+            alt={receipt.restaurantName}
+            className="mx-auto mb-1.5 h-10 w-10 rounded-md object-contain"
+          />
+        )}
         <p className="text-sm font-bold uppercase">{receipt.restaurantName}</p>
         {receipt.gstNumber && <p>GSTIN: {receipt.gstNumber}</p>}
         {receipt.fssaiNumber && <p>FSSAI: {receipt.fssaiNumber}</p>}

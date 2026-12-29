@@ -53,6 +53,7 @@ interface StaffSessionDetail {
   restaurant: {
     id: string;
     name: string;
+    logo_url?: string | null;
     currency_code: string;
   };
   tables: Array<{ id: string; table_name: string; floor_name: string }>;
@@ -390,6 +391,7 @@ export function StaffTableDetailModal({
         );
         setFinalReceipt({
           restaurantName: session.restaurant.name,
+          restaurantLogoUrl: session.restaurant.logo_url ?? null,
           invoiceNumber: res.invoice.invoice_number,
           issuedAt: res.invoice.issued_at,
           tableLabel: session.tables.map((t) => t.table_name).join(' + '),
