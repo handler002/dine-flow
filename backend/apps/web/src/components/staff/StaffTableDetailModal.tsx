@@ -19,6 +19,7 @@ import {
   OrderType,
   PaymentMethod,
   type PublicMenuItemDTO,
+  type PublicMenuModifierGroupDTO,
   TableSessionStatus,
 } from '@food-platform/shared';
 import {
@@ -77,11 +78,16 @@ type OverrideAction =
   | { kind: 'VOID_ITEM'; orderId: string; itemId: string; itemName: string }
   | { kind: 'DISCOUNT'; discountType: DiscountType; discountValue: number }
   | { kind: 'WRITE_OFF' }
-  | {
-      kind: 'UNPAID_TAB_VERBAL';
-      items: Array<{ menuItemId: string; quantity: number }>;
-      note: string | null;
-    };
+  | { kind: 'UNPAID_TAB_VERBAL' };
+
+interface VerbalCartLine {
+  lineKey: string;
+  menuItem: PublicMenuItemDTO;
+  modifierOptionIds: string[];
+  modifierSummary: string;
+  unitPriceMinor: number;
+  quantity: number;
+}
 
 export function StaffTableDetailModal({
   sessionId,
@@ -108,8 +114,14 @@ export function StaffTableDetailModal({
   // Verbal Order
   const [menuItems, setMenuItems] = useState<PublicMenuItemDTO[]>([]);
   const [menuSearch, setMenuSearch] = useState('');
-  const [verbalCart, setVerbalCart] = useState<Record<string, number>>({});
+  const [verbalLines, setVerbalLines] = useState<VerbalCartLine[]>([]);
   const [verbalNote, setVerbalNote] = useState('');
+  const [verbalCustomItem, setVerbalCustomItem] =
+    useState<PublicMenuItemDTO | null>(null);
+  const [verbalSelectedOptions, setVerbalSelectedOptions] = useState<
+    Record<string, string[]>
+  >({});
+  const [verbalCustomQty, setVerbalCustomQty] = useState(1);
 
   // Move & Merge
   const [targetTableId, setTargetTableId] = useState('');
@@ -164,7 +176,10 @@ export function StaffTableDetailModal({
   useEffect(() => {
     if (sessionId) {
       setActiveTool('overview');
-      setVerbalCart({});
+      setVerbalLines([]);
+      setVerbalCustomItem(null);
+      setVerbalSelectedOptions({});
+      setVerbalCustomQty(1);
       setVerbalNote('');
       setMergeTableIds([]);
       setFinalReceipt(null);
@@ -203,10 +218,129 @@ export function StaffTableDetailModal({
     }
   };
 
+  const openVerbalCustomPicker = (item: PublicMenuItemDTO) => {
+    if (item.modifier_groups.length === 0) {
+      // Plain item with no modifiers -> add immediately with 1 tap
+      setVerbalLines((prev) => {
+        const idx = prev.findIndex((l) => l.lineKey === item.id);
+        if (idx >= 0) {
+          return prev.map((l, i) =>
+            i === idx ? { ...l, quantity: l.quantity + 1 } : l
+          );
+        }
+        return [
+          ...prev,
+          {
+            lineKey: item.id,
+            menuItem: item,
+            modifierOptionIds: [],
+            modifierSummary: '',
+            unitPriceMinor: item.base_price_minor,
+            quantity: 1,
+          },
+        ];
+      });
+      return;
+    }
+
+    const defaults: Record<string, string[]> = {};
+    for (const mg of item.modifier_groups) {
+      if (mg.min_select >= 1) {
+        const firstAvailable = mg.options.find((o) => o.is_in_stock);
+        defaults[mg.id] = firstAvailable ? [firstAvailable.id] : [];
+      } else {
+        defaults[mg.id] = [];
+      }
+    }
+    setVerbalSelectedOptions(defaults);
+    setVerbalCustomQty(1);
+    setVerbalCustomItem(item);
+  };
+
+  const toggleVerbalModifierOption = (
+    group: PublicMenuModifierGroupDTO,
+    optionId: string
+  ) => {
+    setVerbalSelectedOptions((prev) => {
+      const current = prev[group.id] ?? [];
+      if (group.max_select === 1) {
+        if (current.includes(optionId) && group.min_select === 0) {
+          return { ...prev, [group.id]: [] };
+        }
+        return { ...prev, [group.id]: [optionId] };
+      }
+      if (current.includes(optionId)) {
+        return { ...prev, [group.id]: current.filter((x) => x !== optionId) };
+      }
+      if (current.length >= group.max_select) {
+        return prev;
+      }
+      return { ...prev, [group.id]: [...current, optionId] };
+    });
+  };
+
+  const isVerbalCustomValid = Boolean(
+    verbalCustomItem &&
+      verbalCustomItem.modifier_groups.every((mg) => {
+        const count = (verbalSelectedOptions[mg.id] ?? []).length;
+        return count >= mg.min_select && count <= mg.max_select;
+      })
+  );
+
+  const verbalCustomUnitMinor = verbalCustomItem
+    ? verbalCustomItem.base_price_minor +
+      verbalCustomItem.modifier_groups.reduce((sum, mg) => {
+        const picked = verbalSelectedOptions[mg.id] ?? [];
+        return (
+          sum +
+          mg.options
+            .filter((o) => picked.includes(o.id))
+            .reduce((os, o) => os + o.price_delta_minor, 0)
+        );
+      }, 0)
+    : 0;
+
+  const confirmVerbalCustomItem = () => {
+    if (!verbalCustomItem || !isVerbalCustomValid) return;
+
+    const pickedIds: string[] = [];
+    const summaryParts: string[] = [];
+    for (const mg of verbalCustomItem.modifier_groups) {
+      const ids = verbalSelectedOptions[mg.id] ?? [];
+      const chosen = mg.options.filter((o) => ids.includes(o.id));
+      for (const opt of chosen) {
+        pickedIds.push(opt.id);
+        summaryParts.push(opt.name);
+      }
+    }
+
+    const sortedKey = `${verbalCustomItem.id}::${[...pickedIds].sort().join(',')}`;
+    const summary = summaryParts.join(', ');
+
+    setVerbalLines((prev) => {
+      const idx = prev.findIndex((l) => l.lineKey === sortedKey);
+      if (idx >= 0) {
+        return prev.map((l, i) =>
+          i === idx ? { ...l, quantity: l.quantity + verbalCustomQty } : l
+        );
+      }
+      return [
+        ...prev,
+        {
+          lineKey: sortedKey,
+          menuItem: verbalCustomItem,
+          modifierOptionIds: pickedIds,
+          modifierSummary: summary,
+          unitPriceMinor: verbalCustomUnitMinor,
+          quantity: verbalCustomQty,
+        },
+      ];
+    });
+    setVerbalCustomItem(null);
+  };
+
   const submitVerbalOrder = async (overrideToken?: string) => {
-    if (!session) return;
-    const entries = Object.entries(verbalCart).filter(([, qty]) => qty > 0);
-    if (entries.length === 0) return;
+    if (!session || verbalLines.length === 0) return;
 
     setBusy(true);
     setError(null);
@@ -223,15 +357,16 @@ export function StaffTableDetailModal({
           order_type: OrderType.DINE_IN,
           table_session_id: session.id,
           attempt_id: attemptId,
-          items: entries.map(([menuItemId, quantity]) => ({
-            menu_item_id: menuItemId,
-            quantity,
-            modifier_option_ids: [],
+          items: verbalLines.map((line) => ({
+            menu_item_id: line.menuItem.id,
+            quantity: line.quantity,
+            modifier_option_ids: line.modifierOptionIds,
             cooking_note: verbalNote.trim() || null,
           })),
         },
       });
-      setVerbalCart({});
+      setVerbalLines([]);
+      setVerbalCustomItem(null);
       setVerbalNote('');
       setActiveTool('overview');
       await loadSession();
@@ -242,14 +377,7 @@ export function StaffTableDetailModal({
         err.code === 'UNPAID_TAB_LIMIT_EXCEEDED' &&
         !overrideToken
       ) {
-        setOverrideAction({
-          kind: 'UNPAID_TAB_VERBAL',
-          items: entries.map(([menuItemId, quantity]) => ({
-            menuItemId,
-            quantity,
-          })),
-          note: verbalNote.trim() || null,
-        });
+        setOverrideAction({ kind: 'UNPAID_TAB_VERBAL' });
         return;
       }
       setError(
@@ -810,95 +938,292 @@ export function StaffTableDetailModal({
 
             {activeTool === 'verbal' && (
               <div className="space-y-3">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                  <input
-                    type="text"
-                    value={menuSearch}
-                    onChange={(e) => setMenuSearch(e.target.value)}
-                    placeholder="Search dish for guest without phone..."
-                    className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm"
-                  />
-                </div>
+                {verbalCustomItem ? (
+                  <div className="space-y-3 rounded-xl border border-brand/30 bg-slate-50 p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-bold text-slate-900">
+                          Customize: {verbalCustomItem.name}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          Base price{' '}
+                          {formatMoney(
+                            verbalCustomItem.base_price_minor,
+                            currency
+                          )}
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setVerbalCustomItem(null)}
+                      >
+                        Back to Dishes
+                      </Button>
+                    </div>
 
-                <div className="max-h-56 space-y-2 overflow-y-auto">
-                  {menuItems
-                    .filter(
-                      (m) =>
-                        m.is_in_stock &&
-                        (!menuSearch.trim() ||
-                          m.name
-                            .toLowerCase()
-                            .includes(menuSearch.toLowerCase()))
-                    )
-                    .map((item) => {
-                      const qty = verbalCart[item.id] ?? 0;
-                      return (
-                        <div
-                          key={item.id}
-                          className="flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                    <div className="max-h-64 space-y-3 overflow-y-auto pr-1">
+                      {verbalCustomItem.modifier_groups.map((mg) => {
+                        const chosen = verbalSelectedOptions[mg.id] ?? [];
+                        const isReq = mg.min_select >= 1;
+                        return (
+                          <div key={mg.id} className="space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-bold text-slate-800">
+                                {mg.name}
+                              </span>
+                              <Badge variant={isReq ? 'warning' : 'neutral'}>
+                                {isReq
+                                  ? `Required (${mg.min_select})`
+                                  : `Optional (up to ${mg.max_select})`}
+                              </Badge>
+                            </div>
+                            <div className="space-y-1">
+                              {mg.options.map((opt) => {
+                                const isChecked = chosen.includes(opt.id);
+                                return (
+                                  <label
+                                    key={opt.id}
+                                    className={[
+                                      'flex cursor-pointer items-center justify-between rounded-lg border bg-white px-3 py-2 text-xs',
+                                      !opt.is_in_stock
+                                        ? 'cursor-not-allowed opacity-50'
+                                        : isChecked
+                                          ? 'border-brand bg-brand-soft/50'
+                                          : 'border-slate-200',
+                                    ].join(' ')}
+                                  >
+                                    <span className="flex items-center gap-2 font-medium text-slate-800">
+                                      <input
+                                        type={
+                                          mg.max_select === 1
+                                            ? 'radio'
+                                            : 'checkbox'
+                                        }
+                                        name={`verbal-mg-${mg.id}`}
+                                        disabled={!opt.is_in_stock}
+                                        checked={isChecked}
+                                        onChange={() =>
+                                          toggleVerbalModifierOption(mg, opt.id)
+                                        }
+                                      />
+                                      {opt.name}
+                                      {!opt.is_in_stock && ' (Sold Out)'}
+                                    </span>
+                                    <span className="font-semibold text-slate-600">
+                                      {opt.price_delta_minor > 0
+                                        ? `+${formatMoney(opt.price_delta_minor, currency)}`
+                                        : 'Included'}
+                                    </span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
+                      <div className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            setVerbalCustomQty((q) => Math.max(1, q - 1))
+                          }
                         >
-                          <div>
-                            <p className="font-medium text-slate-900">
-                              {item.name}
-                            </p>
-                            <p className="text-xs text-slate-500">
-                              {formatMoney(item.base_price_minor, currency)}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() =>
-                                setVerbalCart((prev) => ({
-                                  ...prev,
-                                  [item.id]: Math.max(
-                                    0,
-                                    (prev[item.id] ?? 0) - 1
-                                  ),
-                                }))
-                              }
-                            >
-                              -
-                            </Button>
-                            <span className="w-5 text-center font-bold">
-                              {qty}
-                            </span>
-                            <Button
-                              size="sm"
-                              onClick={() =>
-                                setVerbalCart((prev) => ({
-                                  ...prev,
-                                  [item.id]: (prev[item.id] ?? 0) + 1,
-                                }))
-                              }
-                            >
-                              +
-                            </Button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                </div>
+                          -
+                        </Button>
+                        <span className="w-6 text-center text-sm font-bold">
+                          {verbalCustomQty}
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            setVerbalCustomQty((q) => Math.min(20, q + 1))
+                          }
+                        >
+                          +
+                        </Button>
+                      </div>
+                      <Button
+                        size="sm"
+                        disabled={!isVerbalCustomValid}
+                        onClick={confirmVerbalCustomItem}
+                      >
+                        Add Item —{' '}
+                        {formatMoney(
+                          verbalCustomUnitMinor * verbalCustomQty,
+                          currency
+                        )}
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                      <input
+                        type="text"
+                        value={menuSearch}
+                        onChange={(e) => setMenuSearch(e.target.value)}
+                        placeholder="Search dish for guest without phone..."
+                        className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm"
+                      />
+                    </div>
 
-                <input
-                  type="text"
-                  value={verbalNote}
-                  onChange={(e) => setVerbalNote(e.target.value)}
-                  placeholder="Optional kitchen note (e.g. No sugar in chai)"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
+                    <div className="max-h-56 space-y-2 overflow-y-auto">
+                      {menuItems
+                        .filter(
+                          (m) =>
+                            m.is_in_stock &&
+                            (!menuSearch.trim() ||
+                              m.name
+                                .toLowerCase()
+                                .includes(menuSearch.toLowerCase()))
+                        )
+                        .map((item) => {
+                          const hasModifiers = item.modifier_groups.length > 0;
+                          const totalItemQty = verbalLines
+                            .filter((l) => l.menuItem.id === item.id)
+                            .reduce((s, l) => s + l.quantity, 0);
 
-                <div className="flex justify-end">
-                  <Button
-                    isLoading={busy}
-                    disabled={Object.values(verbalCart).every((q) => q === 0)}
-                    onClick={() => void submitVerbalOrder()}
-                  >
-                    Send Verbal Order to Kitchen
-                  </Button>
-                </div>
+                          return (
+                            <div
+                              key={item.id}
+                              className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                            >
+                              <div className="min-w-0">
+                                <p className="font-medium text-slate-900">
+                                  {item.name}
+                                  {totalItemQty > 0 && (
+                                    <span className="ml-1.5 text-xs font-bold text-brand">
+                                      ({totalItemQty} added)
+                                    </span>
+                                  )}
+                                </p>
+                                <p className="text-xs text-slate-500">
+                                  {formatMoney(item.base_price_minor, currency)}
+                                  {hasModifiers
+                                    ? ' · Select portion / extras'
+                                    : ''}
+                                </p>
+                              </div>
+                              {hasModifiers ? (
+                                <Button
+                                  size="sm"
+                                  onClick={() => openVerbalCustomPicker(item)}
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                  Select Options
+                                </Button>
+                              ) : (
+                                <div className="flex items-center gap-2">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={totalItemQty === 0}
+                                    onClick={() =>
+                                      setVerbalLines((prev) =>
+                                        prev
+                                          .map((l) =>
+                                            l.lineKey === item.id
+                                              ? {
+                                                  ...l,
+                                                  quantity: l.quantity - 1,
+                                                }
+                                              : l
+                                          )
+                                          .filter((l) => l.quantity > 0)
+                                      )
+                                    }
+                                  >
+                                    -
+                                  </Button>
+                                  <span className="w-5 text-center font-bold">
+                                    {totalItemQty}
+                                  </span>
+                                  <Button
+                                    size="sm"
+                                    onClick={() => openVerbalCustomPicker(item)}
+                                  >
+                                    +
+                                  </Button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                    </div>
+
+                    {verbalLines.length > 0 && (
+                      <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                        <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                          Selected Verbal Items
+                        </p>
+                        {verbalLines.map((line) => (
+                          <div
+                            key={line.lineKey}
+                            className="flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-semibold text-slate-900">
+                                {line.quantity}x {line.menuItem.name}
+                              </p>
+                              {line.modifierSummary && (
+                                <p className="text-slate-600">
+                                  {line.modifierSummary}
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-slate-900">
+                                {formatMoney(
+                                  line.unitPriceMinor * line.quantity,
+                                  currency
+                                )}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setVerbalLines((prev) =>
+                                    prev.filter(
+                                      (x) => x.lineKey !== line.lineKey
+                                    )
+                                  )
+                                }
+                                className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                aria-label={`Remove ${line.menuItem.name}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <input
+                      type="text"
+                      value={verbalNote}
+                      onChange={(e) => setVerbalNote(e.target.value)}
+                      placeholder="Optional kitchen note (e.g. No sugar in chai)"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    />
+
+                    <div className="flex justify-end">
+                      <Button
+                        isLoading={busy}
+                        disabled={verbalLines.length === 0}
+                        onClick={() => void submitVerbalOrder()}
+                      >
+                        Send Verbal Order to Kitchen
+                      </Button>
+                    </div>
+                  </>
+                )}
               </div>
             )}
 
