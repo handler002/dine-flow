@@ -341,15 +341,12 @@ export default function KdsPage() {
           <Lock className="mx-auto h-10 w-10 text-amber-400" />
           <h1 className="mt-3 text-xl font-bold">Kitchen Display Locked</h1>
           <p className="mt-1.5 text-sm text-slate-400">
-            Unlock via a registered Counter/Kitchen PIN on Staff Tablet or sign
-            in as Owner/Manager first.
+            Unlock using your 4-digit Kitchen or Staff PIN on this registered
+            terminal.
           </p>
-          <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+          <div className="mt-5 flex justify-center">
             <Link href="/staff">
               <Button>Unlock via Staff PIN</Button>
-            </Link>
-            <Link href="/admin/login">
-              <Button variant="outline">Owner Login</Button>
             </Link>
           </div>
         </div>
