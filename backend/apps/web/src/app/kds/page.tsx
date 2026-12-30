@@ -107,6 +107,7 @@ export default function KdsPage() {
   const [deviceToken, setDeviceToken] = useState<string | null>(null);
   const [hasAdmin, setHasAdmin] = useState(false);
   const [kdsStaffList, setKdsStaffList] = useState<KdsStaffOption[]>([]);
+  const [staffListLoading, setStaffListLoading] = useState(false);
   const [selectedStaffId, setSelectedStaffId] = useState('');
   const [pinInput, setPinInput] = useState('');
   const [pinLoading, setPinLoading] = useState(false);
@@ -182,14 +183,17 @@ export default function KdsPage() {
   useEffect(() => {
     if (!deviceToken || authToken) return;
     let cancelled = false;
+    setStaffListLoading(true);
     void apiRequest<{ staff: KdsStaffOption[] }>(
       '/api/v1/auth/device/staff-list',
       { deviceToken }
     )
       .then((res) => {
         if (cancelled) return;
-        const allowed = (res.staff ?? []).filter((m) =>
-          resolveAllowedPages(m.role, m.allowed_pages).includes(PageKey.KDS)
+        const allowed = (res.staff ?? []).filter(
+          (m) =>
+            m.role !== 'OWNER' &&
+            resolveAllowedPages(m.role, m.allowed_pages).includes(PageKey.KDS)
         );
         setKdsStaffList(allowed);
         if (allowed.length) {
@@ -206,6 +210,9 @@ export default function KdsPage() {
             ? err.message
             : 'Could not reach backend API to load kitchen staff.'
         );
+      })
+      .finally(() => {
+        if (!cancelled) setStaffListLoading(false);
       });
     return () => {
       cancelled = true;
@@ -520,9 +527,14 @@ export default function KdsPage() {
 
           <form onSubmit={handleKdsPinUnlock} className="mt-5 space-y-4">
             <div className="grid grid-cols-2 gap-2">
-              {kdsStaffList.length === 0 ? (
+              {staffListLoading ? (
                 <p className="col-span-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-4 text-center text-xs text-slate-400">
-                  No staff accounts have Kitchen Display (KDS) access enabled.
+                  Loading kitchen staff...
+                </p>
+              ) : kdsStaffList.length === 0 ? (
+                <p className="col-span-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-4 text-center text-xs text-slate-400">
+                  No Kitchen staff accounts have KDS access enabled. Add one in
+                  Admin → Staff &amp; PINs.
                 </p>
               ) : (
                 kdsStaffList.map((member) => (

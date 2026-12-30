@@ -127,6 +127,7 @@ export default function StaffTabletPage() {
   const [deviceToken, setDeviceToken] = useState<string | null>(null);
   const [hasAdmin, setHasAdmin] = useState(false);
   const [staffList, setStaffList] = useState<DeviceStaffOption[]>([]);
+  const [staffListLoading, setStaffListLoading] = useState(false);
   const [activeStaff, setActiveStaff] = useState<ActiveStaffSession | null>(
     null
   );
@@ -192,6 +193,7 @@ export default function StaffTabletPage() {
   }, [router]);
 
   const loadDeviceStaff = useCallback(async (devTok: string) => {
+    setStaffListLoading(true);
     try {
       const res = await apiRequest<{ staff: DeviceStaffOption[] }>(
         '/api/v1/auth/device/staff-list',
@@ -199,8 +201,10 @@ export default function StaffTabletPage() {
       );
       const allStaff = res.staff ?? [];
       setStaffList(allStaff);
-      const posOnly = allStaff.filter((m) =>
-        resolveAllowedPages(m.role, m.allowed_pages).includes(PageKey.POS)
+      const posOnly = allStaff.filter(
+        (m) =>
+          m.role !== 'OWNER' &&
+          resolveAllowedPages(m.role, m.allowed_pages).includes(PageKey.POS)
       );
       if (posOnly.length) {
         setSelectedStaffId((prev) =>
@@ -214,6 +218,8 @@ export default function StaffTabletPage() {
           ? err.message
           : 'Could not reach backend API to load staff.'
       );
+    } finally {
+      setStaffListLoading(false);
     }
   }, []);
 
@@ -573,10 +579,12 @@ export default function StaffTabletPage() {
   }
 
   if (!activeStaff) {
-    const posStaffList = staffList.filter((member) =>
-      resolveAllowedPages(member.role, member.allowed_pages).includes(
-        PageKey.POS
-      )
+    const posStaffList = staffList.filter(
+      (member) =>
+        member.role !== 'OWNER' &&
+        resolveAllowedPages(member.role, member.allowed_pages).includes(
+          PageKey.POS
+        )
     );
     const handleClosePinScreen = () => {
       if (attendanceOpen) return;
@@ -625,9 +633,14 @@ export default function StaffTabletPage() {
 
           <form onSubmit={handlePinUnlock} className="mt-5 space-y-4">
             <div className="grid grid-cols-2 gap-2">
-              {posStaffList.length === 0 ? (
+              {staffListLoading ? (
                 <p className="col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
-                  No staff accounts have Counter POS access enabled.
+                  Loading staff...
+                </p>
+              ) : posStaffList.length === 0 ? (
+                <p className="col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
+                  No staff accounts have Counter POS access enabled. Add one in
+                  Admin → Staff &amp; PINs.
                 </p>
               ) : (
                 posStaffList.map((member) => (
