@@ -150,7 +150,7 @@ export default function HomePage() {
         open={tableModalOpen}
         onClose={() => setTableModalOpen(false)}
         title="Open Your Table"
-        subtitle="Enter the table token from your QR sticker (e.g. demo seeded token: t1m9x4p2k8a1)."
+        subtitle="Enter the table token from your QR sticker (e.g. demo seeded token: t1k9p2m7x4a1)."
       >
         <form onSubmit={handleOpenTable} className="space-y-4">
           <div>
@@ -165,7 +165,7 @@ export default function HomePage() {
               type="text"
               value={tableCodeInput}
               onChange={(e) => setTableCodeInput(e.target.value)}
-              placeholder="e.g. t1m9x4p2k8a1"
+              placeholder="e.g. t1k9p2m7x4a1"
               className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
             />
           </div>

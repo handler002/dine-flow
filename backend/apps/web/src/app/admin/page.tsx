@@ -140,6 +140,7 @@ export default function AdminDashboardPage() {
   >([]);
   const [feedbackSummary, setFeedbackSummary] =
     useState<FeedbackSummaryPayload | null>(null);
+  const [allowedPages, setAllowedPages] = useState<PageKey[]>([]);
   const [loading, setLoading] = useState(true);
   const [apiErrorMsg, setApiErrorMsg] = useState<string | null>(null);
 
@@ -153,6 +154,7 @@ export default function AdminDashboardPage() {
     setLoading(true);
     const today = todayIsoDate();
     const pages = getEffectiveSessionPages(session.staff);
+    setAllowedPages(pages);
     try {
       const [restRes, closeRes, salesRes, attRes, floorRes, menuRes, fbRes, rawRes] =
         await Promise.all([
@@ -377,22 +379,30 @@ export default function AdminDashboardPage() {
             <span>Staff Attendance Today</span>
             <Clock className="h-4 w-4 text-amber-600" />
           </div>
-          <div className="mt-2 flex flex-wrap gap-2 text-xs font-bold">
-            <Badge variant="success">
-              {attendance?.summary.present ?? 0} Present
-            </Badge>
-            <Badge variant="warning">
-              {attendance?.summary.late ?? 0} Late
-            </Badge>
-            <Badge variant="danger">
-              {attendance?.summary.absent ?? 0} Absent
-            </Badge>
-          </div>
-          <p className="mt-2 text-xs text-slate-500">
-            <Link href="/admin/attendance" className="underline">
-              Open Attendance Roster →
-            </Link>
-          </p>
+          {allowedPages.includes(PageKey.ATTENDANCE) ? (
+            <>
+              <div className="mt-2 flex flex-wrap gap-2 text-xs font-bold">
+                <Badge variant="success">
+                  {attendance?.summary.present ?? 0} Present
+                </Badge>
+                <Badge variant="warning">
+                  {attendance?.summary.late ?? 0} Late
+                </Badge>
+                <Badge variant="danger">
+                  {attendance?.summary.absent ?? 0} Absent
+                </Badge>
+              </div>
+              <p className="mt-2 text-xs text-slate-500">
+                <Link href="/admin/attendance" className="underline">
+                  Open Attendance Roster →
+                </Link>
+              </p>
+            </>
+          ) : (
+            <p className="mt-3 text-xs text-slate-500">
+              Attendance roster access is restricted for this account.
+            </p>
+          )}
         </div>
       </div>
 
@@ -576,27 +586,33 @@ export default function AdminDashboardPage() {
             title: 'Reports & Daily Closing',
             desc: 'Daily Closing reconciliation, sales, GST tax & CSV exports.',
             href: '/admin/reports',
+            pageKey: PageKey.REPORTS,
             icon: BarChart3,
           },
           {
             title: 'Order History',
             desc: 'Search orders by customer, phone, payment method & export CSV.',
             href: '/admin/history',
+            pageKey: PageKey.HISTORY,
             icon: ReceiptText,
           },
           {
             title: 'Menu & Tables QR',
             desc: 'Categories, Veg / Non-Veg / Vegan dishes & QR standees.',
             href: '/admin/menu',
+            pageKey: PageKey.MENU,
             icon: QrCode,
           },
           {
             title: 'Staff, PINs & Settings',
             desc: 'Manage waiters, cooks, shifts, taxes & counter tablet.',
             href: '/admin/settings',
+            pageKey: PageKey.SETTINGS,
             icon: Settings,
           },
-        ].map((card) => {
+        ]
+          .filter((card) => allowedPages.includes(card.pageKey))
+          .map((card) => {
           const Icon = card.icon;
           return (
             <Link

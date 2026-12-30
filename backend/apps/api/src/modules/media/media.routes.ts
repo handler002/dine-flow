@@ -1,10 +1,10 @@
 import crypto from 'node:crypto';
-import { ApiErrorCode } from '@food-platform/shared';
+import { ApiErrorCode, PageKey } from '@food-platform/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import { env } from '../../config/env.js';
 import { prisma } from '../../config/prisma.js';
-import { requireManager } from '../../middleware/auth.js';
+import { requireManager, requirePageAccess } from '../../middleware/auth.js';
 import { AppError } from '../../utils/app-error.js';
 import { asyncHandler } from '../../utils/async-handler.js';
 
@@ -24,6 +24,7 @@ export const adminMediaRouter = Router();
 adminMediaRouter.post(
   '/sign',
   requireManager,
+  requirePageAccess(PageKey.MENU, PageKey.SETTINGS, PageKey.ATTENDANCE),
   asyncHandler(async (req, res) => {
     if (
       !env.CLOUDINARY_CLOUD_NAME ||
@@ -62,6 +63,7 @@ adminMediaRouter.post(
 adminMediaRouter.post(
   '/upload',
   requireManager,
+  requirePageAccess(PageKey.MENU, PageKey.SETTINGS, PageKey.ATTENDANCE),
   asyncHandler(async (req, res) => {
     const { folder, data_url } = directUploadSchema.parse(req.body ?? {});
     const match = data_url.match(
