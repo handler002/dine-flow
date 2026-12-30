@@ -567,10 +567,33 @@ export default function StaffTabletPage() {
   }
 
   if (!activeStaff) {
+    const handleClosePinScreen = () => {
+      if (attendanceOpen) return;
+      router.push(hasAdmin ? '/admin' : '/');
+    };
+
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-900 px-4 py-8">
-        <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-          <div className="flex items-center gap-2.5">
+      <div
+        className="flex min-h-screen cursor-pointer items-center justify-center bg-slate-900 px-4 py-8"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) handleClosePinScreen();
+        }}
+      >
+        <div
+          className="relative w-full max-w-md cursor-default rounded-2xl bg-white p-6 shadow-xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={handleClosePinScreen}
+            aria-label="Close Staff PIN Unlock"
+            title="Close"
+            className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+          >
+            <X className="h-5 w-5" />
+          </button>
+
+          <div className="flex items-center gap-2.5 pr-8">
             <KeyRound className="h-6 w-6 text-brand" />
             <div>
               <h1 className="text-xl font-bold text-slate-900">
