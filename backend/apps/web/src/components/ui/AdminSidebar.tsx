@@ -19,30 +19,32 @@ import {
   UtensilsCrossed,
   X,
 } from 'lucide-react';
+import { PageKey } from '@food-platform/shared';
 import { clearAdminSession } from '@/lib/admin-auth';
 
 interface NavItem {
   label: string;
   href: string;
+  pageKey: PageKey;
   icon: React.ComponentType<{ className?: string }>;
 }
 
 const ADMIN_NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', href: '/admin', icon: LayoutDashboard },
-  { label: 'Menu Builder', href: '/admin/menu', icon: UtensilsCrossed },
-  { label: 'Inventory', href: '/admin/inventory', icon: Package },
-  { label: 'Tables & QR', href: '/admin/tables', icon: QrCode },
-  { label: 'Staff & PINs', href: '/admin/staff', icon: Users },
-  { label: 'Attendance', href: '/admin/attendance', icon: Clock },
-  { label: 'Reports', href: '/admin/reports', icon: BarChart3 },
-  { label: 'Order History', href: '/admin/history', icon: ReceiptText },
-  { label: 'Audit Logs', href: '/admin/audit', icon: ShieldAlert },
-  { label: 'Settings', href: '/admin/settings', icon: Settings },
+  { label: 'Dashboard', href: '/admin', pageKey: PageKey.DASHBOARD, icon: LayoutDashboard },
+  { label: 'Menu Builder', href: '/admin/menu', pageKey: PageKey.MENU, icon: UtensilsCrossed },
+  { label: 'Inventory', href: '/admin/inventory', pageKey: PageKey.INVENTORY, icon: Package },
+  { label: 'Tables & QR', href: '/admin/tables', pageKey: PageKey.TABLES, icon: QrCode },
+  { label: 'Staff & PINs', href: '/admin/staff', pageKey: PageKey.STAFF, icon: Users },
+  { label: 'Attendance', href: '/admin/attendance', pageKey: PageKey.ATTENDANCE, icon: Clock },
+  { label: 'Reports', href: '/admin/reports', pageKey: PageKey.REPORTS, icon: BarChart3 },
+  { label: 'Order History', href: '/admin/history', pageKey: PageKey.HISTORY, icon: ReceiptText },
+  { label: 'Audit Logs', href: '/admin/audit', pageKey: PageKey.AUDIT, icon: ShieldAlert },
+  { label: 'Settings', href: '/admin/settings', pageKey: PageKey.SETTINGS, icon: Settings },
 ];
 
 const QUICK_LAUNCH_ITEMS: NavItem[] = [
-  { label: 'Staff Tablet POS', href: '/staff', icon: ReceiptText },
-  { label: 'Kitchen Display (KDS)', href: '/kds', icon: ChefHat },
+  { label: 'Staff Tablet POS', href: '/staff', pageKey: PageKey.POS, icon: ReceiptText },
+  { label: 'Kitchen Display (KDS)', href: '/kds', pageKey: PageKey.KDS, icon: ChefHat },
 ];
 
 /**
@@ -54,16 +56,25 @@ export function AdminSidebar({
   logoUrl,
   staffName,
   staffRole,
+  allowedPages,
   children,
 }: {
   restaurantName?: string;
   logoUrl?: string | null;
   staffName?: string;
   staffRole?: string;
+  allowedPages?: PageKey[];
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const visibleAdminItems = allowedPages
+    ? ADMIN_NAV_ITEMS.filter((item) => allowedPages.includes(item.pageKey))
+    : ADMIN_NAV_ITEMS;
+  const visibleQuickItems = allowedPages
+    ? QUICK_LAUNCH_ITEMS.filter((item) => allowedPages.includes(item.pageKey))
+    : QUICK_LAUNCH_ITEMS;
 
   const handleSignOut = () => {
     clearAdminSession();
@@ -108,7 +119,7 @@ export function AdminSidebar({
       </div>
 
       <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-4">
-        {ADMIN_NAV_ITEMS.map((item) => {
+        {visibleAdminItems.map((item) => {
           const isActive =
             item.href === '/admin'
               ? pathname === '/admin'
@@ -132,25 +143,27 @@ export function AdminSidebar({
           );
         })}
 
-        <div className="pt-4">
-          <p className="px-3 pb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Operations
-          </p>
-          {QUICK_LAUNCH_ITEMS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileOpen(false)}
-                className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-        </div>
+        {visibleQuickItems.length > 0 && (
+          <div className="pt-4">
+            <p className="px-3 pb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Operations
+            </p>
+            {visibleQuickItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileOpen(false)}
+                  className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        )}
       </nav>
 
       <div className="shrink-0 border-t border-slate-800 p-3">

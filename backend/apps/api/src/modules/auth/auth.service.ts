@@ -9,6 +9,7 @@ import {
   type OwnerRegisterInput,
   type RegisterDeviceInput,
   type ResetPasswordInput,
+  resolveAllowedPages,
   Role as SharedRole,
   type StaffPinSwitchInput,
   type TwoFactorCodeInput,
@@ -139,6 +140,7 @@ export async function registerOwner(input: OwnerRegisterInput) {
       full_name: result.owner.full_name,
       email: result.owner.email,
       role: result.owner.role,
+      allowed_pages: resolveAllowedPages(result.owner.role, null),
     },
   };
 }
@@ -201,6 +203,7 @@ export async function loginOwnerOrManager(input: OwnerLoginInput) {
         full_name: staff.full_name,
         email: staff.email,
         role: staff.role,
+        allowed_pages: resolveAllowedPages(staff.role, staff.allowed_pages),
       },
     };
   }
@@ -222,6 +225,7 @@ export async function loginOwnerOrManager(input: OwnerLoginInput) {
       full_name: staff.full_name,
       email: staff.email,
       role: staff.role,
+      allowed_pages: resolveAllowedPages(staff.role, staff.allowed_pages),
     },
   };
 }
@@ -308,6 +312,7 @@ export async function verifyTwoFactorLogin(input: VerifyTwoFactorLoginInput) {
       full_name: staff.full_name,
       email: staff.email,
       role: staff.role,
+      allowed_pages: resolveAllowedPages(staff.role, staff.allowed_pages),
     },
   };
 }
@@ -581,7 +586,7 @@ export async function revokeStoreDevice(restaurantId: string, deviceId: string) 
 }
 
 export async function listDeviceStaff(restaurantId: string) {
-  return prisma.staffUser.findMany({
+  const rows = await prisma.staffUser.findMany({
     where: {
       restaurant_id: restaurantId,
       is_active: true,
@@ -592,9 +597,15 @@ export async function listDeviceStaff(restaurantId: string) {
       role: true,
       assigned_station_ids: true,
       assigned_floor_ids: true,
+      allowed_pages: true,
     },
     orderBy: [{ role: 'asc' }, { full_name: 'asc' }],
   });
+
+  return rows.map((row) => ({
+    ...row,
+    allowed_pages: resolveAllowedPages(row.role, row.allowed_pages),
+  }));
 }
 
 export async function switchStaffByPin(
@@ -649,6 +660,7 @@ export async function switchStaffByPin(
       role: staff.role,
       assigned_station_ids: staff.assigned_station_ids,
       assigned_floor_ids: staff.assigned_floor_ids,
+      allowed_pages: resolveAllowedPages(staff.role, staff.allowed_pages),
     },
   };
 }
@@ -721,6 +733,7 @@ export async function getCurrentStaffContext(staffId: string) {
       role: true,
       assigned_station_ids: true,
       assigned_floor_ids: true,
+      allowed_pages: true,
       restaurant: {
         select: {
           id: true,
@@ -739,7 +752,10 @@ export async function getCurrentStaffContext(staffId: string) {
     throw new AppError(404, ApiErrorCode.NOT_FOUND, 'Staff account not found.');
   }
 
-  return staff;
+  return {
+    ...staff,
+    allowed_pages: resolveAllowedPages(staff.role, staff.allowed_pages),
+  };
 }
 
 export type { CreateStaffInput };

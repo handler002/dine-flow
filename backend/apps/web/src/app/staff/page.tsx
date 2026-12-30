@@ -20,7 +20,10 @@ import {
 import {
   AuditReasonCode,
   formatMoney,
+  getHomeRouteForPages,
+  PageKey,
   PaymentMethod,
+  resolveAllowedPages,
   TableSessionStatus,
 } from '@food-platform/shared';
 import {
@@ -46,6 +49,7 @@ interface DeviceStaffOption {
   id: string;
   full_name: string;
   role: string;
+  allowed_pages?: PageKey[];
 }
 
 interface ActiveStaffSession {
@@ -169,11 +173,18 @@ export default function StaffTabletPage() {
     if (savedStaff) {
       try {
         const parsed = JSON.parse(savedStaff) as ActiveStaffSession;
-        if (parsed?.staff?.role === 'KITCHEN') {
-          router.replace('/kds');
+        const pages = resolveAllowedPages(
+          parsed?.staff?.role ?? '',
+          parsed?.staff?.allowed_pages
+        );
+        if (!pages.includes(PageKey.POS)) {
+          router.replace(getHomeRouteForPages(pages));
           return;
         }
-        setActiveStaff(parsed);
+        setActiveStaff({
+          ...parsed,
+          staff: { ...parsed.staff, allowed_pages: pages },
+        });
       } catch {
         window.sessionStorage.removeItem(STAFF_SESSION_KEY);
       }
@@ -354,17 +365,21 @@ export default function StaffTabletPage() {
         },
       });
 
+      const pages = resolveAllowedPages(
+        res.staff.role,
+        res.staff.allowed_pages
+      );
       const sessionObj: ActiveStaffSession = {
         staffSessionToken: res.staff_session_token,
-        staff: res.staff,
+        staff: { ...res.staff, allowed_pages: pages },
       };
       window.sessionStorage.setItem(
         STAFF_SESSION_KEY,
         JSON.stringify(sessionObj)
       );
       setPinInput('');
-      if (res.staff.role === 'KITCHEN') {
-        router.replace('/kds');
+      if (!pages.includes(PageKey.POS)) {
+        router.replace(getHomeRouteForPages(pages));
         return;
       }
       setActiveStaff(sessionObj);
@@ -713,12 +728,17 @@ export default function StaffTabletPage() {
               <Banknote className="h-4 w-4" />
               Cash Drawer
             </Button>
-            <Link href="/kds">
-              <Button variant="outline" size="sm">
-                <ChefHat className="h-4 w-4" />
-                Kitchen KDS
-              </Button>
-            </Link>
+            {resolveAllowedPages(
+              activeStaff.staff.role,
+              activeStaff.staff.allowed_pages
+            ).includes(PageKey.KDS) && (
+              <Link href="/kds">
+                <Button variant="outline" size="sm">
+                  <ChefHat className="h-4 w-4" />
+                  Kitchen KDS
+                </Button>
+              </Link>
+            )}
             <Button
               variant="outline"
               size="sm"

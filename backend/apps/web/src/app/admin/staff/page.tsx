@@ -2,7 +2,13 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
-import { Role } from '@food-platform/shared';
+import {
+  DEFAULT_PAGES_BY_ROLE,
+  PAGE_METADATA,
+  PageKey,
+  resolveAllowedPages,
+  Role,
+} from '@food-platform/shared';
 import { Badge, Button, Modal } from '@/components/ui';
 import { ApiClientError, apiRequest } from '@/lib/api';
 import { getAdminSession } from '@/lib/admin-auth';
@@ -14,6 +20,7 @@ interface StaffMember {
   role: string;
   assigned_station_ids: string[] | null;
   assigned_floor_ids: string[] | null;
+  allowed_pages?: PageKey[];
   is_active: boolean;
   created_at: string;
 }
@@ -54,6 +61,9 @@ export default function AdminStaffPage() {
   const [pin, setPin] = useState('');
   const [selectedStations, setSelectedStations] = useState<string[]>([]);
   const [selectedFloors, setSelectedFloors] = useState<string[]>([]);
+  const [selectedPages, setSelectedPages] = useState<PageKey[]>(() => [
+    ...DEFAULT_PAGES_BY_ROLE[Role.WAITER_CASHIER],
+  ]);
   const [isActive, setIsActive] = useState(true);
   const [submitted, setSubmitted] = useState(false);
 
@@ -101,6 +111,7 @@ export default function AdminStaffPage() {
     setPin('');
     setSelectedStations([]);
     setSelectedFloors([]);
+    setSelectedPages([...DEFAULT_PAGES_BY_ROLE[Role.WAITER_CASHIER]]);
     setIsActive(true);
     setSubmitted(false);
     setModalOpen(true);
@@ -120,6 +131,7 @@ export default function AdminStaffPage() {
     setPin('');
     setSelectedStations(member.assigned_station_ids ?? []);
     setSelectedFloors(member.assigned_floor_ids ?? []);
+    setSelectedPages(resolveAllowedPages(member.role, member.allowed_pages));
     setIsActive(member.is_active);
     setSubmitted(false);
     setModalOpen(true);
@@ -137,8 +149,9 @@ export default function AdminStaffPage() {
     const pinValid = editingMember
       ? pin.length === 0 || /^\d{4}$/.test(pin)
       : /^\d{4}$/.test(pin);
+    const pagesValid = selectedPages.length >= 1;
 
-    if (!nameValid || !pinValid) return;
+    if (!nameValid || !pinValid || !pagesValid) return;
 
     const session = getAdminSession();
     if (!session) return;
@@ -158,6 +171,7 @@ export default function AdminStaffPage() {
           role === Role.WAITER_CASHIER && selectedFloors.length > 0
             ? selectedFloors
             : null,
+        allowed_pages: selectedPages,
         ...(editingMember ? { is_active: isActive } : {}),
       };
 
@@ -217,6 +231,7 @@ export default function AdminStaffPage() {
               <tr>
                 <th className="px-4 py-3">Name</th>
                 <th className="px-4 py-3">Role</th>
+                <th className="px-4 py-3">Page Access</th>
                 <th className="px-4 py-3">Scope</th>
                 <th className="px-4 py-3">Email</th>
                 <th className="px-4 py-3">Status</th>
@@ -226,13 +241,13 @@ export default function AdminStaffPage() {
             <tbody className="divide-y divide-slate-200">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-6 text-slate-500">
+                  <td colSpan={7} className="px-4 py-6 text-slate-500">
                     Loading staff...
                   </td>
                 </tr>
               ) : staff.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-6 text-slate-500">
+                  <td colSpan={7} className="px-4 py-6 text-slate-500">
                     No staff members added yet.
                   </td>
                 </tr>
@@ -244,6 +259,28 @@ export default function AdminStaffPage() {
                     </td>
                     <td className="px-4 py-3 text-slate-700">
                       {ROLE_LABELS[member.role] ?? member.role}
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      {(() => {
+                        const pages = resolveAllowedPages(
+                          member.role,
+                          member.allowed_pages
+                        );
+                        if (member.role === Role.OWNER) {
+                          return <Badge variant="success">All 12 pages</Badge>;
+                        }
+                        if (pages.length === 1 && pages[0] === PageKey.POS) {
+                          return <Badge variant="brand">POS Only</Badge>;
+                        }
+                        if (pages.length === 1 && pages[0] === PageKey.KDS) {
+                          return <Badge variant="warning">KDS Only</Badge>;
+                        }
+                        return (
+                          <Badge variant="neutral">
+                            {pages.length} page{pages.length === 1 ? '' : 's'}
+                          </Badge>
+                        );
+                      })()}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-500">
                       {member.role === Role.KITCHEN
@@ -316,11 +353,14 @@ export default function AdminStaffPage() {
               </label>
               <select
                 value={role}
-                onChange={(e) =>
-                  setRole(
-                    e.target.value as 'MANAGER' | 'WAITER_CASHIER' | 'KITCHEN'
-                  )
-                }
+                onChange={(e) => {
+                  const nextRole = e.target.value as
+                    | 'MANAGER'
+                    | 'WAITER_CASHIER'
+                    | 'KITCHEN';
+                  setRole(nextRole);
+                  setSelectedPages([...(DEFAULT_PAGES_BY_ROLE[nextRole] ?? [])]);
+                }}
                 className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm"
               >
                 <option value={Role.WAITER_CASHIER}>Waiter / Cashier</option>
@@ -420,6 +460,81 @@ export default function AdminStaffPage() {
               </div>
             </div>
           )}
+
+          {/* Page Access Permissions Checkboxes */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold text-slate-800">
+                  Page Access Permissions *
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Only checked pages are visible and accessible on Web &amp; API.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedPages([...(DEFAULT_PAGES_BY_ROLE[role] ?? [])])
+                }
+                className="text-xs font-semibold text-brand hover:underline"
+              >
+                Reset to Role Default
+              </button>
+            </div>
+
+            {(['ADMIN', 'OPERATIONS'] as const).map((grp) => (
+              <div key={grp} className="mt-3">
+                <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  {grp === 'ADMIN' ? 'Admin Portal Pages' : 'Operations Screens'}
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {PAGE_METADATA.filter((p) => p.group === grp).map((page) => {
+                    const checked = !page.ownerOnly && selectedPages.includes(page.key);
+                    return (
+                      <label
+                        key={page.key}
+                        className={[
+                          'flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs',
+                          page.ownerOnly
+                            ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400'
+                            : checked
+                              ? 'cursor-pointer border-brand/40 bg-brand-soft/40 font-medium text-slate-900'
+                              : 'cursor-pointer border-slate-200 bg-white text-slate-700',
+                        ].join(' ')}
+                      >
+                        <input
+                          type="checkbox"
+                          disabled={Boolean(page.ownerOnly)}
+                          checked={checked}
+                          onChange={() =>
+                            setSelectedPages((prev) =>
+                              prev.includes(page.key)
+                                ? prev.filter((k) => k !== page.key)
+                                : [...prev, page.key]
+                            )
+                          }
+                          className="rounded border-slate-300 text-brand"
+                        />
+                        <span className="truncate">{page.label}</span>
+                        {page.ownerOnly && (
+                          <span className="ml-auto shrink-0 rounded bg-slate-200 px-1 py-0.5 text-[9px] font-bold text-slate-600">
+                            Owner
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+
+            {submitted && selectedPages.length === 0 && (
+              <p className="mt-2 text-xs text-rose-600">
+                Select at least 1 page for this staff member.
+              </p>
+            )}
+          </div>
 
           {editingMember && (
             <label className="flex items-center gap-2 text-sm text-slate-700">

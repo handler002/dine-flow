@@ -2,6 +2,7 @@ import {
   createPurchaseSchema,
   createRawMaterialSchema,
   createSupplierSchema,
+  PageKey,
   producePrepBatchSchema,
   recordPurchasePaymentSchema,
   stockAdjustmentSchema,
@@ -11,7 +12,7 @@ import {
 } from '@food-platform/shared';
 import { StockMovementType as PrismaStockMovementType } from '@prisma/client';
 import { Router } from 'express';
-import { requireManager } from '../../middleware/auth.js';
+import { requireManager, requirePageAccess } from '../../middleware/auth.js';
 import { asyncHandler } from '../../utils/async-handler.js';
 import { buildCsv } from '../reports/reports.service.js';
 import {
@@ -36,7 +37,7 @@ import {
 } from './inventory.service.js';
 
 export const adminInventoryRouter = Router();
-adminInventoryRouter.use(requireManager);
+adminInventoryRouter.use(requireManager, requirePageAccess(PageKey.INVENTORY));
 
 adminInventoryRouter.get(
   '/summary',

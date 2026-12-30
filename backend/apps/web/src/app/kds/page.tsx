@@ -13,9 +13,12 @@ import {
   VolumeX,
 } from 'lucide-react';
 import {
+  getHomeRouteForPages,
   OrderItemKitchenStatus,
   OrderStatus,
   OrderType,
+  PageKey,
+  resolveAllowedPages,
   type PublicMenuItemDTO,
 } from '@food-platform/shared';
 import { Badge, Button, Modal } from '@/components/ui';
@@ -89,6 +92,7 @@ export default function KdsPage() {
   const [restaurantId, setRestaurantId] = useState<string | null>(null);
   const [actorName, setActorName] = useState<string>('Kitchen');
   const [actorRole, setActorRole] = useState<string>('KITCHEN');
+  const [actorPages, setActorPages] = useState<PageKey[]>([]);
   const [stations, setStations] = useState<KdsStation[]>([]);
   const [selectedStationId, setSelectedStationId] = useState<string>('');
   const [activeTickets, setActiveTickets] = useState<KdsTicket[]>([]);
@@ -116,11 +120,20 @@ export default function KdsPage() {
       try {
         const parsed = JSON.parse(staffRaw) as {
           staffSessionToken: string;
-          staff: { full_name: string; role?: string };
+          staff: { full_name: string; role?: string; allowed_pages?: PageKey[] };
         };
+        const pages = resolveAllowedPages(
+          parsed.staff.role ?? 'KITCHEN',
+          parsed.staff.allowed_pages
+        );
+        if (!pages.includes(PageKey.KDS)) {
+          window.location.assign(getHomeRouteForPages(pages));
+          return;
+        }
         setAuthToken(parsed.staffSessionToken);
         setActorName(parsed.staff.full_name);
         setActorRole(parsed.staff.role ?? 'KITCHEN');
+        setActorPages(pages);
         return;
       } catch {
         // Ignore parse error
@@ -129,9 +142,18 @@ export default function KdsPage() {
 
     const admin = getAdminSession();
     if (admin) {
+      const pages = resolveAllowedPages(
+        admin.staff.role,
+        admin.staff.allowed_pages
+      );
+      if (!pages.includes(PageKey.KDS)) {
+        window.location.assign(getHomeRouteForPages(pages));
+        return;
+      }
       setAuthToken(admin.accessToken);
       setActorName(admin.staff.full_name);
       setActorRole(admin.staff.role);
+      setActorPages(pages);
     }
   }, []);
 
@@ -400,7 +422,7 @@ export default function KdsPage() {
               <RefreshCw className="h-4 w-4" />
             </button>
 
-            {actorRole !== 'KITCHEN' ? (
+            {actorPages.includes(PageKey.POS) ? (
               <Link href="/staff">
                 <Button variant="outline" size="sm">
                   Staff POS

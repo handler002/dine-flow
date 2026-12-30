@@ -3,10 +3,14 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ownerLoginSchema } from '@food-platform/shared';
+import {
+  getHomeRouteForPages,
+  ownerLoginSchema,
+  type PageKey,
+} from '@food-platform/shared';
 import { Button } from '@/components/ui';
 import { ApiClientError, apiRequest } from '@/lib/api';
-import { setAdminSession } from '@/lib/admin-auth';
+import { getEffectiveSessionPages, setAdminSession } from '@/lib/admin-auth';
 
 interface LoginSuccessResponse {
   requires_two_factor?: false;
@@ -25,6 +29,7 @@ interface LoginSuccessResponse {
     full_name: string;
     email: string | null;
     role: string;
+    allowed_pages?: PageKey[];
   };
 }
 
@@ -71,19 +76,21 @@ export default function AdminLoginPage() {
     (touched.password || submitted) && fieldErrors.password;
 
   const completeLogin = (data: LoginSuccessResponse) => {
+    const allowedPages: PageKey[] = getEffectiveSessionPages(data.staff);
     setAdminSession({
       accessToken: data.access_token,
       restaurantId: data.restaurant_id,
       onboardingCompleted: data.onboarding_completed,
       restaurant: data.restaurant,
-      staff: data.staff,
+      staff: {
+        ...data.staff,
+        allowed_pages: allowedPages,
+      },
     });
-    if (data.staff.role === 'KITCHEN') {
-      router.push('/kds');
-    } else if (data.staff.role === 'WAITER_CASHIER') {
-      router.push('/staff');
+    if (!data.onboarding_completed && data.staff.role === 'OWNER') {
+      router.push('/admin/onboarding');
     } else {
-      router.push(data.onboarding_completed ? '/admin' : '/admin/onboarding');
+      router.push(getHomeRouteForPages(allowedPages));
     }
   };
 

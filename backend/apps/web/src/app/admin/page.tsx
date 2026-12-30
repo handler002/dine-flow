@@ -18,10 +18,14 @@ import {
   TrendingUp,
   UtensilsCrossed,
 } from 'lucide-react';
-import { formatMoney } from '@food-platform/shared';
+import { formatMoney, PageKey } from '@food-platform/shared';
 import { Badge, Button } from '@/components/ui';
 import { ApiClientError, apiRequest } from '@/lib/api';
-import { clearAdminSession, getAdminSession } from '@/lib/admin-auth';
+import {
+  clearAdminSession,
+  getAdminSession,
+  getEffectiveSessionPages,
+} from '@/lib/admin-auth';
 import { todayIsoDate } from '@/lib/admin-csv';
 
 interface RestaurantOverview {
@@ -148,6 +152,7 @@ export default function AdminDashboardPage() {
 
     setLoading(true);
     const today = todayIsoDate();
+    const pages = getEffectiveSessionPages(session.staff);
     try {
       const [restRes, closeRes, salesRes, attRes, floorRes, menuRes, fbRes, rawRes] =
         await Promise.all([
@@ -163,10 +168,12 @@ export default function AdminDashboardPage() {
             `/api/v1/reports/sales?from=${today}&to=${today}`,
             { bearerToken: session.accessToken }
           ),
-          apiRequest<AttendanceSummaryPayload>(
-            `/api/v1/admin/attendance?date=${today}`,
-            { bearerToken: session.accessToken }
-          ),
+          pages.includes(PageKey.ATTENDANCE)
+            ? apiRequest<AttendanceSummaryPayload>(
+                `/api/v1/admin/attendance?date=${today}`,
+                { bearerToken: session.accessToken }
+              )
+            : Promise.resolve(null),
           apiRequest<FloorOverviewMini>('/api/v1/staff/floor-overview', {
             bearerToken: session.accessToken,
           }),
@@ -177,17 +184,19 @@ export default function AdminDashboardPage() {
             `/api/v1/reports/feedback?from=${today}&to=${today}`,
             { bearerToken: session.accessToken }
           ),
-          apiRequest<{
-            materials: Array<{
-              id: string;
-              name: string;
-              base_unit: string;
-              current_stock_base: number;
-              minimum_threshold_base: number;
-            }>;
-          }>('/api/v1/admin/inventory/raw-materials', {
-            bearerToken: session.accessToken,
-          }).catch(() => ({ materials: [] })),
+          pages.includes(PageKey.INVENTORY)
+            ? apiRequest<{
+                materials: Array<{
+                  id: string;
+                  name: string;
+                  base_unit: string;
+                  current_stock_base: number;
+                  minimum_threshold_base: number;
+                }>;
+              }>('/api/v1/admin/inventory/raw-materials', {
+                bearerToken: session.accessToken,
+              }).catch(() => ({ materials: [] }))
+            : Promise.resolve({ materials: [] }),
         ]);
 
       setRestaurant(restRes.restaurant);

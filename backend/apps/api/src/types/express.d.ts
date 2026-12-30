@@ -1,3 +1,4 @@
+import type { PageKey } from '@food-platform/shared';
 import { DeviceType, Role } from '@prisma/client';
 
 declare global {
@@ -11,6 +12,7 @@ declare global {
         full_name: string;
         assigned_station_ids: string[] | null;
         assigned_floor_ids: string[] | null;
+        allowed_pages: PageKey[];
       };
       registeredDevice?: {
         id: string;

@@ -1,4 +1,5 @@
 export * from './constants/enums.js';
+export * from './constants/permissions.js';
 export * from './utils/money.js';
 export * from './utils/tax.js';
 export * from './utils/state-machine.js';

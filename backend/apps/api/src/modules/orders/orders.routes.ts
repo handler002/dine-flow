@@ -1,10 +1,12 @@
 import { createOrderSchema } from '@food-platform/shared';
 import { PaymentMethod, Role } from '@prisma/client';
+import { PageKey } from '@food-platform/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import {
   optionalStaffAuth,
   requireManagerOverride,
+  requirePageAccess,
   requireWaiterOrAbove,
 } from '../../middleware/auth.js';
 import { asyncHandler } from '../../utils/async-handler.js';
@@ -105,7 +107,7 @@ ordersRouter.post(
 );
 
 export const staffOrdersRouter = Router();
-staffOrdersRouter.use(requireWaiterOrAbove);
+staffOrdersRouter.use(requireWaiterOrAbove, requirePageAccess(PageKey.POS));
 
 staffOrdersRouter.post(
   '/orders/:id/approve',

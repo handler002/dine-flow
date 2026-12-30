@@ -1,6 +1,10 @@
-import { createStaffSchema, updateStaffSchema } from '@food-platform/shared';
+import {
+  createStaffSchema,
+  PageKey,
+  updateStaffSchema,
+} from '@food-platform/shared';
 import { Router } from 'express';
-import { requireManager } from '../../middleware/auth.js';
+import { requireManager, requirePageAccess } from '../../middleware/auth.js';
 import { asyncHandler } from '../../utils/async-handler.js';
 import {
   createAdminStaff,
@@ -14,6 +18,7 @@ adminStaffRouter.use(requireManager);
 
 adminStaffRouter.get(
   '/',
+  requirePageAccess(PageKey.STAFF, PageKey.HISTORY),
   asyncHandler(async (req, res) => {
     const staff = await listAdminStaff(req.staff!.restaurant_id);
     res.status(200).json({ staff });
@@ -22,6 +27,7 @@ adminStaffRouter.get(
 
 adminStaffRouter.post(
   '/',
+  requirePageAccess(PageKey.STAFF),
   asyncHandler(async (req, res) => {
     const input = createStaffSchema.parse(req.body);
     const staffMember = await createAdminStaff(req.staff!.restaurant_id, input);
@@ -31,6 +37,7 @@ adminStaffRouter.post(
 
 adminStaffRouter.patch(
   '/:id',
+  requirePageAccess(PageKey.STAFF),
   asyncHandler(async (req, res) => {
     const input = updateStaffSchema.parse(req.body);
     const staffMember = await updateAdminStaff(

@@ -3,6 +3,7 @@ import {
   auditActionReasonSchema,
   invoiceFeedbackSchema,
   issueRefundSchema,
+  PageKey,
   recordPaymentSchema,
 } from '@food-platform/shared';
 import { Router } from 'express';
@@ -10,6 +11,7 @@ import { z } from 'zod';
 import {
   requireGuestOrStaff,
   requireManagerOverride,
+  requirePageAccess,
   requireWaiterOrAbove,
 } from '../../middleware/auth.js';
 import { asyncHandler } from '../../utils/async-handler.js';
@@ -67,6 +69,7 @@ billingRouter.post(
 billingRouter.post(
   '/sessions/:id/record-payment',
   requireWaiterOrAbove,
+  requirePageAccess(PageKey.POS),
   asyncHandler(async (req, res) => {
     const input = recordPaymentSchema.parse(req.body);
     const data = await recordSessionPayment(
@@ -82,6 +85,7 @@ billingRouter.post(
 billingRouter.post(
   '/invoices/:id/refund',
   requireWaiterOrAbove,
+  requirePageAccess(PageKey.POS),
   requireManagerOverride,
   asyncHandler(async (req, res) => {
     const input = issueRefundSchema.parse(req.body);
@@ -102,6 +106,7 @@ export const staffAuditRouter = Router();
 staffAuditRouter.post(
   '/orders/:id/items/:item_id/void',
   requireWaiterOrAbove,
+  requirePageAccess(PageKey.POS),
   requireManagerOverride,
   asyncHandler(async (req, res) => {
     const input = auditActionReasonSchema.parse(req.body);
@@ -120,6 +125,7 @@ staffAuditRouter.post(
 staffAuditRouter.post(
   '/sessions/:id/discount',
   requireWaiterOrAbove,
+  requirePageAccess(PageKey.POS),
   requireManagerOverride,
   asyncHandler(async (req, res) => {
     const input = applySessionDiscountSchema.parse(req.body);
@@ -137,6 +143,7 @@ staffAuditRouter.post(
 staffAuditRouter.post(
   '/sessions/:id/write-off',
   requireWaiterOrAbove,
+  requirePageAccess(PageKey.POS),
   requireManagerOverride,
   asyncHandler(async (req, res) => {
     const input = auditActionReasonSchema.parse(req.body);

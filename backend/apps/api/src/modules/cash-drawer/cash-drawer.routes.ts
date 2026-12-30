@@ -1,7 +1,11 @@
+import { PageKey } from '@food-platform/shared';
 import { CashDrawerMovementType } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
-import { requireWaiterOrAbove } from '../../middleware/auth.js';
+import {
+  requirePageAccess,
+  requireWaiterOrAbove,
+} from '../../middleware/auth.js';
 import { asyncHandler } from '../../utils/async-handler.js';
 import {
   closeCashDrawerShift,
@@ -28,7 +32,7 @@ const closeDrawerSchema = z.object({
 });
 
 export const cashDrawerRouter = Router();
-cashDrawerRouter.use(requireWaiterOrAbove);
+cashDrawerRouter.use(requireWaiterOrAbove, requirePageAccess(PageKey.POS));
 
 cashDrawerRouter.get(
   '/current',

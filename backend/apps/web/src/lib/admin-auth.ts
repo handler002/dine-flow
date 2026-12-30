@@ -1,3 +1,5 @@
+import { resolveAllowedPages, type PageKey } from '@food-platform/shared';
+
 export interface StoredAdminSession {
   accessToken: string;
   restaurantId: string;
@@ -7,6 +9,7 @@ export interface StoredAdminSession {
     full_name: string;
     email: string | null;
     role: string;
+    allowed_pages?: PageKey[];
   };
   restaurant?: {
     id: string;
@@ -16,6 +19,13 @@ export interface StoredAdminSession {
     currency_code?: string;
     timezone?: string;
   };
+}
+
+export function getEffectiveSessionPages(staff: {
+  role: string;
+  allowed_pages?: string[] | null;
+}): PageKey[] {
+  return resolveAllowedPages(staff.role, staff.allowed_pages);
 }
 
 const ADMIN_SESSION_KEY = 'dineflow_admin_session';

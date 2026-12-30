@@ -1,8 +1,10 @@
 import { createServiceRequestSchema } from '@food-platform/shared';
+import { PageKey } from '@food-platform/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import {
   requireGuestOrStaff,
+  requirePageAccess,
   requireWaiterOrAbove,
 } from '../../middleware/auth.js';
 import { asyncHandler } from '../../utils/async-handler.js';
@@ -79,6 +81,7 @@ staffFloorRouter.use(requireWaiterOrAbove);
 
 staffFloorRouter.get(
   '/floor-overview',
+  requirePageAccess(PageKey.POS, PageKey.DASHBOARD),
   asyncHandler(async (req, res) => {
     const data = await getStaffFloorOverview(req.staff!.restaurant_id);
     res.status(200).json(data);
@@ -87,6 +90,7 @@ staffFloorRouter.get(
 
 staffFloorRouter.patch(
   '/service-requests/:id/attend',
+  requirePageAccess(PageKey.POS),
   asyncHandler(async (req, res) => {
     const data = await attendServiceRequest(
       req.staff!.restaurant_id,
@@ -99,6 +103,7 @@ staffFloorRouter.patch(
 
 staffFloorRouter.post(
   '/sessions/:id/move',
+  requirePageAccess(PageKey.POS),
   asyncHandler(async (req, res) => {
     const { target_table_id } = moveTableSchema.parse(req.body);
     const data = await moveTableSession(
@@ -112,6 +117,7 @@ staffFloorRouter.post(
 
 staffFloorRouter.post(
   '/sessions/merge',
+  requirePageAccess(PageKey.POS),
   asyncHandler(async (req, res) => {
     const { primary_session_id, table_ids } = mergeTablesSchema.parse(req.body);
     const data = await mergeTablesIntoSession(

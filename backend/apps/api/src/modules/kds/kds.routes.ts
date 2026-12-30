@@ -1,6 +1,10 @@
+import { PageKey } from '@food-platform/shared';
 import { Router } from 'express';
 import { z } from 'zod';
-import { requireKitchenOrAbove } from '../../middleware/auth.js';
+import {
+  requireKitchenOrAbove,
+  requirePageAccess,
+} from '../../middleware/auth.js';
 import { asyncHandler } from '../../utils/async-handler.js';
 import {
   getKdsTickets,
@@ -17,7 +21,7 @@ const updateItemStatusSchema = z.object({
 });
 
 export const kdsRouter = Router();
-kdsRouter.use(requireKitchenOrAbove);
+kdsRouter.use(requireKitchenOrAbove, requirePageAccess(PageKey.KDS));
 
 kdsRouter.get(
   '/tickets',

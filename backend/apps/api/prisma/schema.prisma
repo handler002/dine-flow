@@ -346,6 +346,7 @@ model StaffUser {
   role                 Role
   assigned_station_ids Json?
   assigned_floor_ids   Json?
+  allowed_pages        Json?
   is_active            Boolean    @default(true)
   created_at           DateTime   @default(now()) @db.Timestamptz(6)
   updated_at           DateTime   @updatedAt @db.Timestamptz(6)

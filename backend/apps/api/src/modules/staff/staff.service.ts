@@ -1,6 +1,8 @@
 import {
   ApiErrorCode,
   type CreateStaffInput,
+  resolveAllowedPages,
+  sanitizeAssignablePages,
   type UpdateStaffInput,
 } from '@food-platform/shared';
 import { Prisma, Role } from '@prisma/client';
@@ -16,17 +18,28 @@ const STAFF_SAFE_SELECT = {
   role: true,
   assigned_station_ids: true,
   assigned_floor_ids: true,
+  allowed_pages: true,
   is_active: true,
   created_at: true,
   updated_at: true,
 } satisfies Prisma.StaffUserSelect;
 
+function formatStaffOutput<
+  T extends { role: Role; allowed_pages: unknown },
+>(member: T) {
+  return {
+    ...member,
+    allowed_pages: resolveAllowedPages(member.role, member.allowed_pages),
+  };
+}
+
 export async function listAdminStaff(restaurantId: string) {
-  return prisma.staffUser.findMany({
+  const rows = await prisma.staffUser.findMany({
     where: { restaurant_id: restaurantId },
     select: STAFF_SAFE_SELECT,
     orderBy: [{ is_active: 'desc' }, { role: 'asc' }, { full_name: 'asc' }],
   });
+  return rows.map(formatStaffOutput);
 }
 
 export async function createAdminStaff(
@@ -48,7 +61,21 @@ export async function createAdminStaff(
 
   const pinHash = await bcrypt.hash(input.pin, 10);
 
-  return prisma.staffUser.create({
+  let allowedPagesValue: Prisma.InputJsonValue | typeof Prisma.JsonNull =
+    Prisma.JsonNull;
+  if (Array.isArray(input.allowed_pages)) {
+    const clean = sanitizeAssignablePages(input.allowed_pages);
+    if (clean.length === 0) {
+      throw new AppError(
+        400,
+        ApiErrorCode.VALIDATION_ERROR,
+        'Select at least 1 valid assignable page for this staff member.'
+      );
+    }
+    allowedPagesValue = clean;
+  }
+
+  const created = await prisma.staffUser.create({
     data: {
       restaurant_id: restaurantId,
       full_name: input.full_name,
@@ -63,9 +90,12 @@ export async function createAdminStaff(
         input.assigned_floor_ids === null
           ? Prisma.JsonNull
           : input.assigned_floor_ids,
+      allowed_pages: allowedPagesValue,
     },
     select: STAFF_SAFE_SELECT,
   });
+
+  return formatStaffOutput(created);
 }
 
 export async function updateAdminStaff(
@@ -113,7 +143,26 @@ export async function updateAdminStaff(
 
   const nextPinHash = input.pin ? await bcrypt.hash(input.pin, 10) : undefined;
 
-  return prisma.staffUser.update({
+  let allowedPagesPatch:
+    | { allowed_pages: Prisma.InputJsonValue | typeof Prisma.JsonNull }
+    | Record<string, never> = {};
+  if (input.allowed_pages !== undefined && existing.role !== Role.OWNER) {
+    if (input.allowed_pages === null) {
+      allowedPagesPatch = { allowed_pages: Prisma.JsonNull };
+    } else {
+      const clean = sanitizeAssignablePages(input.allowed_pages);
+      if (clean.length === 0) {
+        throw new AppError(
+          400,
+          ApiErrorCode.VALIDATION_ERROR,
+          'Select at least 1 valid assignable page for this staff member.'
+        );
+      }
+      allowedPagesPatch = { allowed_pages: clean };
+    }
+  }
+
+  const updated = await prisma.staffUser.update({
     where: { id: staffId },
     data: {
       ...(input.full_name !== undefined ? { full_name: input.full_name } : {}),
@@ -138,8 +187,11 @@ export async function updateAdminStaff(
                 : input.assigned_floor_ids,
           }
         : {}),
+      ...allowedPagesPatch,
       ...(input.is_active !== undefined ? { is_active: input.is_active } : {}),
     },
     select: STAFF_SAFE_SELECT,
   });
+
+  return formatStaffOutput(updated);
 }

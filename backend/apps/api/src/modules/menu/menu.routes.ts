@@ -5,6 +5,7 @@ import {
   createModifierGroupSchema,
   kdsStockToggleSchema,
   linkItemModifiersSchema,
+  PageKey,
   updateMenuCategorySchema,
   updateMenuGroupSchema,
   updateMenuItemSchema,
@@ -12,7 +13,11 @@ import {
   upsertModifierOptionSchema,
 } from '@food-platform/shared';
 import { Router } from 'express';
-import { requireKitchenOrAbove, requireManager } from '../../middleware/auth.js';
+import {
+  requireKitchenOrAbove,
+  requireManager,
+  requirePageAccess,
+} from '../../middleware/auth.js';
 import { asyncHandler } from '../../utils/async-handler.js';
 import {
   addModifierOption,
@@ -44,6 +49,7 @@ adminMenuRouter.use(requireManager);
 // Groups
 adminMenuRouter.get(
   '/groups',
+  requirePageAccess(PageKey.MENU, PageKey.DASHBOARD, PageKey.INVENTORY, PageKey.REPORTS),
   asyncHandler(async (req, res) => {
     const groups = await listMenuGroups(req.staff!.restaurant_id);
     res.status(200).json({ groups });
@@ -51,6 +57,7 @@ adminMenuRouter.get(
 );
 adminMenuRouter.post(
   '/groups',
+  requirePageAccess(PageKey.MENU),
   asyncHandler(async (req, res) => {
     const input = createMenuGroupSchema.parse(req.body);
     const group = await createMenuGroup(req.staff!.restaurant_id, input);
@@ -59,6 +66,7 @@ adminMenuRouter.post(
 );
 adminMenuRouter.patch(
   '/groups/:id',
+  requirePageAccess(PageKey.MENU),
   asyncHandler(async (req, res) => {
     const input = updateMenuGroupSchema.parse(req.body);
     const group = await updateMenuGroup(
@@ -71,6 +79,7 @@ adminMenuRouter.patch(
 );
 adminMenuRouter.delete(
   '/groups/:id',
+  requirePageAccess(PageKey.MENU),
   asyncHandler(async (req, res) => {
     const result = await deleteMenuGroup(
       req.staff!.restaurant_id,
@@ -90,6 +99,7 @@ adminMenuRouter.get(
 );
 adminMenuRouter.post(
   '/categories',
+  requirePageAccess(PageKey.MENU),
   asyncHandler(async (req, res) => {
     const input = createMenuCategorySchema.parse(req.body);
     const category = await createMenuCategory(req.staff!.restaurant_id, input);
@@ -98,6 +108,7 @@ adminMenuRouter.post(
 );
 adminMenuRouter.patch(
   '/categories/:id',
+  requirePageAccess(PageKey.MENU),
   asyncHandler(async (req, res) => {
     const input = updateMenuCategorySchema.parse(req.body);
     const category = await updateMenuCategory(
@@ -110,6 +121,7 @@ adminMenuRouter.patch(
 );
 adminMenuRouter.delete(
   '/categories/:id',
+  requirePageAccess(PageKey.MENU),
   asyncHandler(async (req, res) => {
     const result = await deleteMenuCategory(
       req.staff!.restaurant_id,
@@ -129,6 +141,7 @@ adminMenuRouter.get(
 );
 adminMenuRouter.post(
   '/items',
+  requirePageAccess(PageKey.MENU),
   asyncHandler(async (req, res) => {
     const input = createMenuItemSchema.parse(req.body);
     const item = await createMenuItem(req.staff!.restaurant_id, input);
@@ -137,6 +150,7 @@ adminMenuRouter.post(
 );
 adminMenuRouter.patch(
   '/items/:id',
+  requirePageAccess(PageKey.MENU),
   asyncHandler(async (req, res) => {
     const input = updateMenuItemSchema.parse(req.body);
     const item = await updateMenuItem(
@@ -149,6 +163,7 @@ adminMenuRouter.patch(
 );
 adminMenuRouter.delete(
   '/items/:id',
+  requirePageAccess(PageKey.MENU),
   asyncHandler(async (req, res) => {
     const result = await deleteMenuItem(
       req.staff!.restaurant_id,
@@ -159,6 +174,7 @@ adminMenuRouter.delete(
 );
 adminMenuRouter.put(
   '/items/:id/modifiers',
+  requirePageAccess(PageKey.MENU),
   asyncHandler(async (req, res) => {
     const input = linkItemModifiersSchema.parse(req.body);
     const item = await linkItemModifiers(
@@ -180,6 +196,7 @@ adminMenuRouter.get(
 );
 adminMenuRouter.post(
   '/modifier-groups',
+  requirePageAccess(PageKey.MENU),
   asyncHandler(async (req, res) => {
     const input = createModifierGroupSchema.parse(req.body);
     const modifier_group = await createModifierGroup(
@@ -191,6 +208,7 @@ adminMenuRouter.post(
 );
 adminMenuRouter.patch(
   '/modifier-groups/:id',
+  requirePageAccess(PageKey.MENU),
   asyncHandler(async (req, res) => {
     const input = updateModifierGroupSchema.parse(req.body);
     const modifier_group = await updateModifierGroup(
@@ -203,6 +221,7 @@ adminMenuRouter.patch(
 );
 adminMenuRouter.delete(
   '/modifier-groups/:id',
+  requirePageAccess(PageKey.MENU),
   asyncHandler(async (req, res) => {
     const result = await deleteModifierGroup(
       req.staff!.restaurant_id,
@@ -214,6 +233,7 @@ adminMenuRouter.delete(
 
 adminMenuRouter.post(
   '/modifier-groups/:id/options',
+  requirePageAccess(PageKey.MENU),
   asyncHandler(async (req, res) => {
     const input = upsertModifierOptionSchema.parse(req.body);
     const option = await addModifierOption(
@@ -226,6 +246,7 @@ adminMenuRouter.post(
 );
 adminMenuRouter.patch(
   '/modifier-groups/:id/options/:optionId',
+  requirePageAccess(PageKey.MENU),
   asyncHandler(async (req, res) => {
     const input = upsertModifierOptionSchema.partial().parse(req.body);
     const option = await updateModifierOption(
@@ -239,6 +260,7 @@ adminMenuRouter.patch(
 );
 adminMenuRouter.delete(
   '/modifier-groups/:id/options/:optionId',
+  requirePageAccess(PageKey.MENU),
   asyncHandler(async (req, res) => {
     const result = await deleteModifierOption(
       req.staff!.restaurant_id,
@@ -254,6 +276,7 @@ export const kdsStockRouter = Router();
 kdsStockRouter.patch(
   '/items/:id/stock',
   requireKitchenOrAbove,
+  requirePageAccess(PageKey.KDS, PageKey.MENU),
   asyncHandler(async (req, res) => {
     const input = kdsStockToggleSchema.parse(req.body);
     const item = await toggleItemStockFromKds(

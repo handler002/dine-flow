@@ -1,11 +1,12 @@
 import {
   createTaxSlabSchema,
+  PageKey,
   updateOperatingHoursSchema,
   updateRestaurantSchema,
   updateTaxSlabSchema,
 } from '@food-platform/shared';
 import { Router } from 'express';
-import { requireManager } from '../../middleware/auth.js';
+import { requireManager, requirePageAccess } from '../../middleware/auth.js';
 import { asyncHandler } from '../../utils/async-handler.js';
 import {
   createTaxSlab,
@@ -31,6 +32,7 @@ adminRestaurantRouter.get(
 
 adminRestaurantRouter.patch(
   '/restaurant',
+  requirePageAccess(PageKey.SETTINGS),
   asyncHandler(async (req, res) => {
     const input = updateRestaurantSchema.parse(req.body);
     const restaurant = await updateAdminRestaurant(req.staff!.restaurant_id, input);
@@ -40,6 +42,7 @@ adminRestaurantRouter.patch(
 
 adminRestaurantRouter.put(
   '/hours',
+  requirePageAccess(PageKey.SETTINGS),
   asyncHandler(async (req, res) => {
     const input = updateOperatingHoursSchema.parse(req.body);
     const operating_hours = await replaceOperatingHours(
@@ -60,6 +63,7 @@ adminRestaurantRouter.get(
 
 adminRestaurantRouter.post(
   '/tax-slabs',
+  requirePageAccess(PageKey.SETTINGS),
   asyncHandler(async (req, res) => {
     const input = createTaxSlabSchema.parse(req.body);
     const tax_slab = await createTaxSlab(req.staff!.restaurant_id, input);
@@ -69,6 +73,7 @@ adminRestaurantRouter.post(
 
 adminRestaurantRouter.patch(
   '/tax-slabs/:id',
+  requirePageAccess(PageKey.SETTINGS),
   asyncHandler(async (req, res) => {
     const input = updateTaxSlabSchema.parse(req.body);
     const tax_slab = await updateTaxSlab(
@@ -82,6 +87,7 @@ adminRestaurantRouter.patch(
 
 adminRestaurantRouter.delete(
   '/tax-slabs/:id',
+  requirePageAccess(PageKey.SETTINGS),
   asyncHandler(async (req, res) => {
     const result = await deleteTaxSlab(
       req.staff!.restaurant_id,

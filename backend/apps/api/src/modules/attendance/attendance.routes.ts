@@ -1,8 +1,10 @@
+import { PageKey } from '@food-platform/shared';
 import { AttendanceStatus, DeviceType } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
 import {
   requireManager,
+  requirePageAccess,
   requireRegisteredDevice,
 } from '../../middleware/auth.js';
 import { asyncHandler } from '../../utils/async-handler.js';
@@ -98,6 +100,7 @@ adminAttendanceRouter.use(requireManager);
 
 adminAttendanceRouter.put(
   '/staff/:id/shifts',
+  requirePageAccess(PageKey.ATTENDANCE),
   asyncHandler(async (req, res) => {
     const { shifts } = updateShiftsSchema.parse(req.body);
     const updated = await replaceStaffShifts(
@@ -111,6 +114,7 @@ adminAttendanceRouter.put(
 
 adminAttendanceRouter.get(
   '/attendance',
+  requirePageAccess(PageKey.ATTENDANCE, PageKey.DASHBOARD),
   asyncHandler(async (req, res) => {
     const dateStr =
       typeof req.query.date === 'string' && req.query.date.length > 0
@@ -126,6 +130,7 @@ adminAttendanceRouter.get(
 
 adminAttendanceRouter.patch(
   '/attendance/:id',
+  requirePageAccess(PageKey.ATTENDANCE),
   asyncHandler(async (req, res) => {
     const input = correctAttendanceSchema.parse(req.body);
     const attendance = await correctAttendanceLog(
@@ -140,6 +145,7 @@ adminAttendanceRouter.patch(
 
 adminAttendanceRouter.post(
   '/attendance/leave',
+  requirePageAccess(PageKey.ATTENDANCE),
   asyncHandler(async (req, res) => {
     const input = markLeaveSchema.parse(req.body);
     const attendance = await markStaffOnLeave(

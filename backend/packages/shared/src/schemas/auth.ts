@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import { DeviceType, Role } from '../constants/enums.js';
+import { ALL_PAGE_KEYS, type PageKey } from '../constants/permissions.js';
+
+const pageKeyEnum = z.enum(ALL_PAGE_KEYS as unknown as [PageKey, ...PageKey[]]);
 
 export const ownerRegisterSchema = z.object({
   full_name: z.string().trim().min(2).max(80),
@@ -50,6 +53,11 @@ export const createStaffSchema = z.object({
   pin: z.string().regex(/^\d{4}$/, 'PIN must be exactly 4 digits'),
   assigned_station_ids: z.array(z.string()).nullable().optional(),
   assigned_floor_ids: z.array(z.string()).nullable().optional(),
+  allowed_pages: z
+    .array(pageKeyEnum)
+    .min(1, 'Select at least 1 page')
+    .nullable()
+    .optional(),
 });
 
 export const updateStaffSchema = z.object({
@@ -62,6 +70,11 @@ export const updateStaffSchema = z.object({
     .optional(),
   assigned_station_ids: z.array(z.string()).nullable().optional(),
   assigned_floor_ids: z.array(z.string()).nullable().optional(),
+  allowed_pages: z
+    .array(pageKeyEnum)
+    .min(1, 'Select at least 1 page')
+    .nullable()
+    .optional(),
   is_active: z.boolean().optional(),
 });
 

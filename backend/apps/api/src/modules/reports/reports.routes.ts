@@ -1,6 +1,7 @@
+import { PageKey } from '@food-platform/shared';
 import { OrderStatus, OrderType, PaymentMethod } from '@prisma/client';
 import { Router } from 'express';
-import { requireManager } from '../../middleware/auth.js';
+import { requireManager, requirePageAccess } from '../../middleware/auth.js';
 import { asyncHandler } from '../../utils/async-handler.js';
 import {
   buildCsv,
@@ -18,6 +19,7 @@ reportsRouter.use(requireManager);
 
 reportsRouter.get(
   '/daily-closing',
+  requirePageAccess(PageKey.REPORTS, PageKey.DASHBOARD),
   asyncHandler(async (req, res) => {
     const date = typeof req.query.date === 'string' ? req.query.date : undefined;
     const data = await getDailyClosingReport(req.staff!.restaurant_id, date);
@@ -27,6 +29,7 @@ reportsRouter.get(
 
 reportsRouter.get(
   '/sales',
+  requirePageAccess(PageKey.REPORTS, PageKey.DASHBOARD),
   asyncHandler(async (req, res) => {
     const from = typeof req.query.from === 'string' ? req.query.from : undefined;
     const to = typeof req.query.to === 'string' ? req.query.to : undefined;
@@ -37,6 +40,7 @@ reportsRouter.get(
 
 reportsRouter.get(
   '/menu',
+  requirePageAccess(PageKey.REPORTS, PageKey.MENU),
   asyncHandler(async (req, res) => {
     const from = typeof req.query.from === 'string' ? req.query.from : undefined;
     const to = typeof req.query.to === 'string' ? req.query.to : undefined;
@@ -81,6 +85,7 @@ reportsRouter.get(
 
 reportsRouter.get(
   '/audit-voids',
+  requirePageAccess(PageKey.AUDIT, PageKey.REPORTS),
   asyncHandler(async (req, res) => {
     const from = typeof req.query.from === 'string' ? req.query.from : undefined;
     const to = typeof req.query.to === 'string' ? req.query.to : undefined;
@@ -125,6 +130,7 @@ reportsRouter.get(
 
 reportsRouter.get(
   '/tax-invoices',
+  requirePageAccess(PageKey.REPORTS),
   asyncHandler(async (req, res) => {
     const from = typeof req.query.from === 'string' ? req.query.from : undefined;
     const to = typeof req.query.to === 'string' ? req.query.to : undefined;
@@ -167,6 +173,7 @@ reportsRouter.get(
 
 reportsRouter.get(
   '/history',
+  requirePageAccess(PageKey.HISTORY, PageKey.REPORTS),
   asyncHandler(async (req, res) => {
     const from = typeof req.query.from === 'string' ? req.query.from : undefined;
     const to = typeof req.query.to === 'string' ? req.query.to : undefined;
@@ -249,6 +256,7 @@ reportsRouter.get(
 
 reportsRouter.get(
   '/feedback',
+  requirePageAccess(PageKey.REPORTS, PageKey.DASHBOARD),
   asyncHandler(async (req, res) => {
     const from = typeof req.query.from === 'string' ? req.query.from : undefined;
     const to = typeof req.query.to === 'string' ? req.query.to : undefined;

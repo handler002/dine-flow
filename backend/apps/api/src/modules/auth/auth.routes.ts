@@ -4,6 +4,7 @@ import {
   managerVerifyPinSchema,
   ownerLoginSchema,
   ownerRegisterSchema,
+  PageKey,
   registerDeviceSchema,
   resetPasswordSchema,
   staffPinSwitchSchema,
@@ -14,6 +15,7 @@ import { Router } from 'express';
 import {
   requireKitchenOrAbove,
   requireManager,
+  requirePageAccess,
   requireRegisteredDevice,
   requireWaiterOrAbove,
 } from '../../middleware/auth.js';
@@ -87,6 +89,7 @@ authRouter.get(
 authRouter.post(
   '/device/register',
   requireManager,
+  requirePageAccess(PageKey.SETTINGS),
   asyncHandler(async (req, res) => {
     const input = registerDeviceSchema.parse(req.body);
     const result = await registerStoreDevice(req.staff!.restaurant_id, input);
@@ -97,6 +100,7 @@ authRouter.post(
 authRouter.get(
   '/devices',
   requireManager,
+  requirePageAccess(PageKey.SETTINGS),
   asyncHandler(async (req, res) => {
     const devices = await listStoreDevices(req.staff!.restaurant_id);
     res.status(200).json({ devices });
@@ -106,6 +110,7 @@ authRouter.get(
 authRouter.delete(
   '/devices/:id',
   requireManager,
+  requirePageAccess(PageKey.SETTINGS),
   asyncHandler(async (req, res) => {
     const device = await revokeStoreDevice(
       req.staff!.restaurant_id,

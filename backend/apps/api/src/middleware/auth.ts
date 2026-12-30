@@ -1,4 +1,8 @@
-import { ApiErrorCode } from '@food-platform/shared';
+import {
+  ApiErrorCode,
+  type PageKey,
+  resolveAllowedPages,
+} from '@food-platform/shared';
 import { DeviceType, Role } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import type { NextFunction, Request, Response } from 'express';
@@ -39,6 +43,7 @@ export async function resolveActiveStaffContext(payload: StaffJwtPayload) {
       full_name: true,
       assigned_station_ids: true,
       assigned_floor_ids: true,
+      allowed_pages: true,
       is_active: true,
     },
   });
@@ -79,6 +84,7 @@ export async function resolveActiveStaffContext(payload: StaffJwtPayload) {
     full_name: staff.full_name,
     assigned_station_ids: toStringArray(staff.assigned_station_ids),
     assigned_floor_ids: toStringArray(staff.assigned_floor_ids),
+    allowed_pages: resolveAllowedPages(staff.role, staff.allowed_pages),
   };
 }
 
@@ -152,6 +158,42 @@ export const requireKitchenOrAbove = requireAuth([
   Role.WAITER_CASHIER,
   Role.KITCHEN,
 ]);
+
+/**
+ * Enforces fine-grained per-staff page access on top of active authentication.
+ * Succeeds if the user's effective allowed_pages includes at least one required key.
+ * OWNER always holds ALL_PAGE_KEYS via resolveAllowedPages().
+ */
+export function requirePageAccess(...requiredPages: PageKey[]) {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    const staff = req.staff;
+    if (!staff) {
+      next(
+        new AppError(
+          401,
+          ApiErrorCode.UNAUTHORIZED,
+          'Authentication is required.'
+        )
+      );
+      return;
+    }
+
+    const allowedSet = new Set<PageKey>(staff.allowed_pages);
+    const hasAccess = requiredPages.some((p) => allowedSet.has(p));
+    if (!hasAccess) {
+      next(
+        new AppError(
+          403,
+          ApiErrorCode.FORBIDDEN,
+          'You do not have access to this page or action.'
+        )
+      );
+      return;
+    }
+
+    next();
+  };
+}
 
 export async function optionalStaffAuth(
   req: Request,
