@@ -11,6 +11,7 @@ import {
   RotateCcw,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import {
   getHomeRouteForPages,
@@ -23,7 +24,10 @@ import {
 } from '@food-platform/shared';
 import { Badge, Button, Modal } from '@/components/ui';
 import { ApiClientError, apiRequest } from '@/lib/api';
-import { getAdminSession } from '@/lib/admin-auth';
+import {
+  getAdminSession,
+  getRegisteredDeviceToken,
+} from '@/lib/admin-auth';
 import { playOrderChime, unlockAudioChime } from '@/lib/audio';
 import { createRealtimeSocket } from '@/lib/socket';
 
@@ -72,6 +76,13 @@ interface KdsTicketsResponse {
   completed_tickets: KdsTicket[];
 }
 
+interface KdsStaffOption {
+  id: string;
+  full_name: string;
+  role: string;
+  allowed_pages?: PageKey[];
+}
+
 function getElapsedMinutes(isoDate: string, nowMs: number): number {
   const diff = nowMs - new Date(isoDate).getTime();
   return Math.max(0, Math.floor(diff / 60000));
@@ -93,6 +104,13 @@ export default function KdsPage() {
   const [actorName, setActorName] = useState<string>('Kitchen');
   const [actorRole, setActorRole] = useState<string>('KITCHEN');
   const [actorPages, setActorPages] = useState<PageKey[]>([]);
+  const [deviceToken, setDeviceToken] = useState<string | null>(null);
+  const [hasAdmin, setHasAdmin] = useState(false);
+  const [kdsStaffList, setKdsStaffList] = useState<KdsStaffOption[]>([]);
+  const [selectedStaffId, setSelectedStaffId] = useState('');
+  const [pinInput, setPinInput] = useState('');
+  const [pinLoading, setPinLoading] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
   const [stations, setStations] = useState<KdsStation[]>([]);
   const [selectedStationId, setSelectedStationId] = useState<string>('');
   const [activeTickets, setActiveTickets] = useState<KdsTicket[]>([]);
@@ -115,6 +133,11 @@ export default function KdsPage() {
   const prevTicketIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
+    const devTok = getRegisteredDeviceToken();
+    setDeviceToken(devTok);
+    const admin = getAdminSession();
+    setHasAdmin(Boolean(admin));
+
     const staffRaw = window.sessionStorage.getItem('dineflow_staff_pin_session');
     if (staffRaw) {
       try {
@@ -140,7 +163,6 @@ export default function KdsPage() {
       }
     }
 
-    const admin = getAdminSession();
     if (admin) {
       const pages = resolveAllowedPages(
         admin.staff.role,
@@ -156,6 +178,86 @@ export default function KdsPage() {
       setActorPages(pages);
     }
   }, []);
+
+  useEffect(() => {
+    if (!deviceToken || authToken) return;
+    let cancelled = false;
+    void apiRequest<{ staff: KdsStaffOption[] }>(
+      '/api/v1/auth/device/staff-list',
+      { deviceToken }
+    )
+      .then((res) => {
+        if (cancelled) return;
+        const allowed = (res.staff ?? []).filter((m) =>
+          resolveAllowedPages(m.role, m.allowed_pages).includes(PageKey.KDS)
+        );
+        setKdsStaffList(allowed);
+        if (allowed.length) {
+          setSelectedStaffId((prev) =>
+            allowed.some((m) => m.id === prev) ? prev : allowed[0].id
+          );
+        }
+        setPinError(null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setPinError(
+          err instanceof ApiClientError
+            ? err.message
+            : 'Could not reach backend API to load kitchen staff.'
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [deviceToken, authToken]);
+
+  const handleKdsPinUnlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deviceToken || !selectedStaffId) return;
+    unlockAudioChime();
+    setPinLoading(true);
+    setPinError(null);
+    try {
+      const res = await apiRequest<{
+        staff_session_token: string;
+        staff: KdsStaffOption;
+      }>('/api/v1/auth/staff/pin-switch', {
+        method: 'POST',
+        deviceToken,
+        body: {
+          staff_id: selectedStaffId,
+          pin: pinInput,
+        },
+      });
+      const pages = resolveAllowedPages(
+        res.staff.role,
+        res.staff.allowed_pages
+      );
+      if (!pages.includes(PageKey.KDS)) {
+        setPinError('This staff account does not have Kitchen Display (KDS) access.');
+        return;
+      }
+      window.sessionStorage.setItem(
+        'dineflow_staff_pin_session',
+        JSON.stringify({
+          staffSessionToken: res.staff_session_token,
+          staff: { ...res.staff, allowed_pages: pages },
+        })
+      );
+      setAuthToken(res.staff_session_token);
+      setActorName(res.staff.full_name);
+      setActorRole(res.staff.role);
+      setActorPages(pages);
+      setPinInput('');
+    } catch (err) {
+      setPinError(
+        err instanceof ApiClientError ? err.message : 'Incorrect PIN.'
+      );
+    } finally {
+      setPinLoading(false);
+    }
+  };
 
   const fetchTickets = useCallback(async () => {
     if (!authToken) return;
@@ -335,20 +437,146 @@ export default function KdsPage() {
   };
 
   if (!authToken) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4 text-slate-100">
-        <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center">
-          <Lock className="mx-auto h-10 w-10 text-amber-400" />
-          <h1 className="mt-3 text-xl font-bold">Kitchen Display Locked</h1>
-          <p className="mt-1.5 text-sm text-slate-400">
-            Unlock using your 4-digit Kitchen or Staff PIN on this registered
-            terminal.
-          </p>
-          <div className="mt-5 flex justify-center">
-            <Link href="/staff">
-              <Button>Unlock via Staff PIN</Button>
-            </Link>
+    const handleCloseKdsUnlock = () => {
+      window.location.assign(hasAdmin ? '/admin' : '/');
+    };
+
+    if (!deviceToken) {
+      return (
+        <div
+          className="flex min-h-screen cursor-pointer items-center justify-center bg-slate-950 px-4 text-slate-100"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) handleCloseKdsUnlock();
+          }}
+        >
+          <div
+            className="relative w-full max-w-md cursor-default rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={handleCloseKdsUnlock}
+              aria-label="Close Kitchen Display lock screen"
+              className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <Lock className="mx-auto h-10 w-10 text-amber-400" />
+            <h1 className="mt-3 text-xl font-bold">
+              Kitchen Screen Not Registered
+            </h1>
+            <p className="mt-1.5 text-sm text-slate-400">
+              Ask the Owner/Manager to register this browser once under Admin
+              Settings → Devices before using Kitchen PIN unlock.
+            </p>
+            <div className="mt-5 flex justify-center">
+              <Button variant="outline" onClick={handleCloseKdsUnlock}>
+                Go Back
+              </Button>
+            </div>
           </div>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        className="flex min-h-screen cursor-pointer items-center justify-center bg-slate-950 px-4 py-8 text-slate-100"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) handleCloseKdsUnlock();
+        }}
+      >
+        <div
+          className="relative w-full max-w-md cursor-default rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={handleCloseKdsUnlock}
+            aria-label="Close Kitchen Display PIN Unlock"
+            title="Close"
+            className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
+          >
+            <X className="h-5 w-5" />
+          </button>
+
+          <div className="flex items-center gap-2.5 pr-8">
+            <ChefHat className="h-6 w-6 text-emerald-400" />
+            <div>
+              <h1 className="text-xl font-bold text-white">
+                Kitchen Display (KDS) Unlock
+              </h1>
+              <p className="text-xs text-slate-400">
+                Select your name and enter your 4-digit Kitchen PIN.
+              </p>
+            </div>
+          </div>
+
+          {pinError && (
+            <div className="mt-4 rounded-xl border border-rose-500/40 bg-rose-950/60 px-3.5 py-2.5 text-xs text-rose-200">
+              {pinError}
+            </div>
+          )}
+
+          <form onSubmit={handleKdsPinUnlock} className="mt-5 space-y-4">
+            <div className="grid grid-cols-2 gap-2">
+              {kdsStaffList.length === 0 ? (
+                <p className="col-span-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-4 text-center text-xs text-slate-400">
+                  No staff accounts have Kitchen Display (KDS) access enabled.
+                </p>
+              ) : (
+                kdsStaffList.map((member) => (
+                  <button
+                    key={member.id}
+                    type="button"
+                    onClick={() => setSelectedStaffId(member.id)}
+                    className={[
+                      'rounded-xl border px-3 py-2.5 text-left transition-colors',
+                      selectedStaffId === member.id
+                        ? 'border-emerald-500 bg-emerald-500/15'
+                        : 'border-slate-700 bg-slate-800/70 hover:bg-slate-800',
+                    ].join(' ')}
+                  >
+                    <p className="truncate text-sm font-semibold text-white">
+                      {member.full_name}
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      {member.role === 'KITCHEN'
+                        ? 'KITCHEN (KDS Only)'
+                        : member.role.replaceAll('_', ' ')}
+                    </p>
+                  </button>
+                ))
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300">
+                4-Digit Kitchen PIN
+              </label>
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={4}
+                value={pinInput}
+                onChange={(e) =>
+                  setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))
+                }
+                placeholder="••••"
+                className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-center font-mono text-2xl tracking-[0.5em] text-white outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            <Button
+              type="submit"
+              fullWidth
+              size="lg"
+              isLoading={pinLoading}
+              disabled={!selectedStaffId || pinInput.length !== 4}
+            >
+              Open Kitchen Display (KDS)
+            </Button>
+          </form>
         </div>
       </div>
     );
@@ -431,7 +659,8 @@ export default function KdsPage() {
                 size="sm"
                 onClick={() => {
                   window.sessionStorage.removeItem('dineflow_staff_pin_session');
-                  window.location.assign('/staff');
+                  setAuthToken(null);
+                  setActorPages([]);
                 }}
               >
                 <Lock className="h-4 w-4" />

@@ -197,9 +197,15 @@ export default function StaffTabletPage() {
         '/api/v1/auth/device/staff-list',
         { deviceToken: devTok }
       );
-      setStaffList(res.staff ?? []);
-      if (res.staff?.length) {
-        setSelectedStaffId((prev) => prev || res.staff[0].id);
+      const allStaff = res.staff ?? [];
+      setStaffList(allStaff);
+      const posOnly = allStaff.filter((m) =>
+        resolveAllowedPages(m.role, m.allowed_pages).includes(PageKey.POS)
+      );
+      if (posOnly.length) {
+        setSelectedStaffId((prev) =>
+          posOnly.some((m) => m.id === prev) ? prev : posOnly[0].id
+        );
       }
       setPinError(null);
     } catch (err) {
@@ -567,6 +573,11 @@ export default function StaffTabletPage() {
   }
 
   if (!activeStaff) {
+    const posStaffList = staffList.filter((member) =>
+      resolveAllowedPages(member.role, member.allowed_pages).includes(
+        PageKey.POS
+      )
+    );
     const handleClosePinScreen = () => {
       if (attendanceOpen) return;
       router.push(hasAdmin ? '/admin' : '/');
@@ -597,7 +608,7 @@ export default function StaffTabletPage() {
             <KeyRound className="h-6 w-6 text-brand" />
             <div>
               <h1 className="text-xl font-bold text-slate-900">
-                Staff PIN Unlock
+                Staff Counter PIN Unlock
               </h1>
               <p className="text-xs text-slate-500">
                 Select your name and enter your 4-digit PIN (enables audio
@@ -614,28 +625,32 @@ export default function StaffTabletPage() {
 
           <form onSubmit={handlePinUnlock} className="mt-5 space-y-4">
             <div className="grid grid-cols-2 gap-2">
-              {staffList.map((member) => (
-                <button
-                  key={member.id}
-                  type="button"
-                  onClick={() => setSelectedStaffId(member.id)}
-                  className={[
-                    'rounded-xl border px-3 py-2.5 text-left transition-colors',
-                    selectedStaffId === member.id
-                      ? 'border-brand bg-brand-soft'
-                      : 'border-slate-200 bg-white hover:bg-slate-50',
-                  ].join(' ')}
-                >
-                  <p className="truncate text-sm font-semibold text-slate-900">
-                    {member.full_name}
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    {member.role === 'KITCHEN'
-                      ? 'KITCHEN (KDS Only)'
-                      : member.role.replaceAll('_', ' ')}
-                  </p>
-                </button>
-              ))}
+              {posStaffList.length === 0 ? (
+                <p className="col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
+                  No staff accounts have Counter POS access enabled.
+                </p>
+              ) : (
+                posStaffList.map((member) => (
+                  <button
+                    key={member.id}
+                    type="button"
+                    onClick={() => setSelectedStaffId(member.id)}
+                    className={[
+                      'rounded-xl border px-3 py-2.5 text-left transition-colors',
+                      selectedStaffId === member.id
+                        ? 'border-brand bg-brand-soft'
+                        : 'border-slate-200 bg-white hover:bg-slate-50',
+                    ].join(' ')}
+                  >
+                    <p className="truncate text-sm font-semibold text-slate-900">
+                      {member.full_name}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {member.role.replaceAll('_', ' ')}
+                    </p>
+                  </button>
+                ))
+              )}
             </div>
 
             <div>
@@ -662,10 +677,7 @@ export default function StaffTabletPage() {
               isLoading={pinLoading}
               disabled={!selectedStaffId || pinInput.length !== 4}
             >
-              {staffList.find((s) => s.id === selectedStaffId)?.role ===
-              'KITCHEN'
-                ? 'Open Kitchen Display (KDS Only)'
-                : 'Unlock Counter & Enable Sound'}
+              Unlock Counter &amp; Enable Sound
             </Button>
 
             <Button
