@@ -5,20 +5,19 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ChefHat, QrCode, ShoppingBag, ShieldCheck, Store } from 'lucide-react';
 import { formatMoney } from '@food-platform/shared';
+import { QrScannerModal } from '@/components/customer/QrScannerModal';
 import {
   Badge,
   Button,
   DietaryIndicator,
   MagneticWrap,
-  Modal,
   VelocityTiltCard,
 } from '@/components/ui';
 import { apiRequest } from '@/lib/api';
 
 export default function HomePage() {
   const router = useRouter();
-  const [tableModalOpen, setTableModalOpen] = useState(false);
-  const [tableCodeInput, setTableCodeInput] = useState('');
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [brandName, setBrandName] = useState('DineFlow');
   const [brandLogoUrl, setBrandLogoUrl] = useState<string | null>(null);
 
@@ -40,11 +39,9 @@ export default function HomePage() {
     };
   }, []);
 
-  const handleOpenTable = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = tableCodeInput.trim();
-    if (!cleaned) return;
-    router.push(`/t/${encodeURIComponent(cleaned)}`);
+  const handleTableTokenDetected = (token: string) => {
+    setScannerOpen(false);
+    router.push(`/t/${encodeURIComponent(token)}`);
   };
 
   return (
@@ -86,8 +83,8 @@ export default function HomePage() {
                 </p>
               </div>
               <MagneticWrap className="mt-5">
-                <Button fullWidth onClick={() => setTableModalOpen(true)}>
-                  Enter Table QR Code
+                <Button fullWidth onClick={() => setScannerOpen(true)}>
+                  Scan Table QR Code
                 </Button>
               </MagneticWrap>
             </div>
@@ -157,39 +154,11 @@ export default function HomePage() {
         </div>
       </div>
 
-      <Modal
-        open={tableModalOpen}
-        onClose={() => setTableModalOpen(false)}
-        title="Open Your Table"
-        subtitle="Enter the table token from your QR sticker (e.g. demo seeded token: t1k9p2m7x4a1)."
-      >
-        <form onSubmit={handleOpenTable} className="space-y-4">
-          <div>
-            <label
-              htmlFor="table-token"
-              className="block text-sm font-medium text-slate-700"
-            >
-              Table QR Token
-            </label>
-            <input
-              id="table-token"
-              type="text"
-              value={tableCodeInput}
-              onChange={(e) => setTableCodeInput(e.target.value)}
-              placeholder="e.g. t1k9p2m7x4a1"
-              className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
-            />
-          </div>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setTableModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!tableCodeInput.trim()}>
-              Go to Table Menu
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      <QrScannerModal
+        open={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onTokenDetected={handleTableTokenDetected}
+      />
     </div>
   );
 }
