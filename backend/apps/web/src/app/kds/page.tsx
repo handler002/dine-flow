@@ -176,13 +176,10 @@ export default function KdsPage() {
         admin.staff.role,
         admin.staff.allowed_pages
       );
-      if (!pages.includes(PageKey.KDS)) {
-        return;
+      if (pages.includes(PageKey.KDS)) {
+        // Keep KDS strictly PIN-gated like /staff; only remember admin presence for close navigation.
+        setHasAdmin(true);
       }
-      setAuthToken(admin.accessToken);
-      setActorName(admin.staff.full_name);
-      setActorRole(admin.staff.role);
-      setActorPages(pages);
     }
   }, []);
 
@@ -666,26 +663,25 @@ export default function KdsPage() {
               <RefreshCw className="h-4 w-4" />
             </button>
 
-            {actorPages.includes(PageKey.POS) ? (
+            {actorPages.includes(PageKey.POS) && (
               <Link href="/staff">
                 <Button variant="outline" size="sm">
                   Staff POS
                 </Button>
               </Link>
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  window.sessionStorage.removeItem(KDS_SESSION_KEY);
-                  setAuthToken(null);
-                  setActorPages([]);
-                }}
-              >
-                <Lock className="h-4 w-4" />
-                Switch PIN
-              </Button>
             )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                window.sessionStorage.removeItem(KDS_SESSION_KEY);
+                setAuthToken(null);
+                setActorPages([]);
+              }}
+            >
+              <Lock className="h-4 w-4" />
+              Switch PIN
+            </Button>
           </div>
         </div>
 
