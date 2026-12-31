@@ -93,8 +93,10 @@ export function Dish3DPreviewModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
+  const itemId = item?.id ?? null;
+
   useEffect(() => {
-    if (!open || !item) return;
+    if (!open || !itemId) return;
 
     if (!modelUrl) {
       setLoadState('COMING_SOON');
@@ -300,6 +302,31 @@ export function Dish3DPreviewModal({
 
         let pivotGroup: InstanceType<typeof THREE.Group> | null = null;
 
+        const disposeObject = (obj: InstanceType<typeof THREE.Object3D>) => {
+          obj.traverse((child) => {
+            const mesh = child as InstanceType<typeof THREE.Mesh>;
+            if (mesh.geometry) mesh.geometry.dispose();
+            if (mesh.material) {
+              const mats = Array.isArray(mesh.material)
+                ? mesh.material
+                : [mesh.material];
+              for (const mat of mats) {
+                for (const val of Object.values(mat)) {
+                  if (
+                    val &&
+                    typeof val === 'object' &&
+                    'isTexture' in val &&
+                    typeof (val as { dispose: () => void }).dispose === 'function'
+                  ) {
+                    (val as { dispose: () => void }).dispose();
+                  }
+                }
+                mat.dispose();
+              }
+            }
+          });
+        };
+
         cleanupScene = () => {
           cancelAnimationFrame(rafId);
           resizeObserver?.disconnect();
@@ -308,31 +335,6 @@ export function Dish3DPreviewModal({
           controlsRef.current = null;
           zoomFnRef.current = null;
           presetFnRef.current = null;
-
-          const disposeObject = (obj: InstanceType<typeof THREE.Object3D>) => {
-            obj.traverse((child) => {
-              const mesh = child as InstanceType<typeof THREE.Mesh>;
-              if (mesh.geometry) mesh.geometry.dispose();
-              if (mesh.material) {
-                const mats = Array.isArray(mesh.material)
-                  ? mesh.material
-                  : [mesh.material];
-                for (const mat of mats) {
-                  for (const val of Object.values(mat)) {
-                    if (
-                      val &&
-                      typeof val === 'object' &&
-                      'isTexture' in val &&
-                      typeof (val as { dispose: () => void }).dispose === 'function'
-                    ) {
-                      (val as { dispose: () => void }).dispose();
-                    }
-                  }
-                  mat.dispose();
-                }
-              }
-            });
-          };
 
           if (pivotGroup) disposeObject(pivotGroup);
           floorGeo.dispose();
@@ -357,7 +359,10 @@ export function Dish3DPreviewModal({
         loader.load(
           modelUrl,
           (gltf) => {
-            if (disposed) return;
+            if (disposed) {
+              disposeObject(gltf.scene);
+              return;
+            }
 
             const model = gltf.scene;
             model.traverse((child) => {
@@ -452,7 +457,7 @@ export function Dish3DPreviewModal({
       disposed = true;
       cleanupScene?.();
     };
-  }, [open, item, modelUrl]);
+  }, [open, itemId, modelUrl]);
 
   const handleSelectPreset = useCallback((preset: CameraPreset) => {
     setActivePreset(preset);

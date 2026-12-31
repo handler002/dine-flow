@@ -151,7 +151,6 @@ export const invoiceFeedbackSchema = z.object({
 
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
 export type JoinTableSessionInput = z.infer<typeof joinTableSessionSchema>;
-export type CreateServiceRequestInput = z.infer<typeof createServiceRequestSchema>;
 export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
 export type AuditActionReasonInput = z.infer<typeof auditActionReasonSchema>;
 export type ApplySessionDiscountInput = z.infer<typeof applySessionDiscountSchema>;

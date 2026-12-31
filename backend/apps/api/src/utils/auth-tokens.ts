@@ -2,13 +2,6 @@ import { Role } from '@food-platform/shared';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 
-export type AuthTokenKind =
-  | 'STAFF_PORTAL'
-  | 'STAFF_PIN_SESSION'
-  | 'MANAGER_OVERRIDE'
-  | 'GUEST_SESSION'
-  | 'TWO_FACTOR_CHALLENGE';
-
 export interface TwoFactorChallengePayload {
   sub: string;
   restaurant_id: string;

@@ -47,12 +47,6 @@ export const TableSessionStatus = {
 } as const;
 export type TableSessionStatus = (typeof TableSessionStatus)[keyof typeof TableSessionStatus];
 
-export const ACTIVE_TABLE_SESSION_STATUSES: readonly TableSessionStatus[] = [
-  TableSessionStatus.PENDING_OPEN,
-  TableSessionStatus.OPEN,
-  TableSessionStatus.PAYMENT_IN_PROGRESS,
-];
-
 export const OrderType = {
   DINE_IN: 'DINE_IN',
   TAKEAWAY: 'TAKEAWAY',

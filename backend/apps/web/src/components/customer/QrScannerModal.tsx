@@ -56,6 +56,11 @@ export function QrScannerModal({
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
   const handledRef = useRef(false);
+  const onTokenDetectedRef = useRef(onTokenDetected);
+
+  useEffect(() => {
+    onTokenDetectedRef.current = onTokenDetected;
+  }, [onTokenDetected]);
 
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>(
     'environment'
@@ -96,10 +101,10 @@ export function QrScannerModal({
       setScanWarning(null);
       setStatus('DETECTED');
       setTimeout(() => {
-        onTokenDetected(token);
+        onTokenDetectedRef.current(token);
       }, 300);
     },
-    [onTokenDetected, stopCamera]
+    [stopCamera]
   );
 
   useEffect(() => {

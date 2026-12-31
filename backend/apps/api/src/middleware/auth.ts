@@ -145,7 +145,6 @@ export function requireAuth(allowedRoles?: readonly Role[]) {
   };
 }
 
-export const requireOwner = requireAuth([Role.OWNER]);
 export const requireManager = requireAuth([Role.OWNER, Role.MANAGER]);
 export const requireWaiterOrAbove = requireAuth([
   Role.OWNER,

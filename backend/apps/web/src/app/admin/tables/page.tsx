@@ -395,6 +395,7 @@ export default function AdminTablesPage() {
               <Link
                 href="/takeaway"
                 target="_blank"
+                rel="noopener noreferrer"
                 className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand hover:bg-brand-soft"
               >
                 Preview <ExternalLink className="h-3.5 w-3.5" />
@@ -456,6 +457,7 @@ export default function AdminTablesPage() {
                       <Link
                         href={`/t/${tbl.qr_token}`}
                         target="_blank"
+                        rel="noopener noreferrer"
                         className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline"
                       >
                         Open Customer View

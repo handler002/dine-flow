@@ -21,12 +21,6 @@ export const ALLOWED_INPUT_UNITS_BY_BASE: Record<
   [InventoryBaseUnit.PIECE]: ['pcs', 'dozen'],
 };
 
-export const BASE_UNIT_SHORT_LABEL: Record<InventoryBaseUnit, string> = {
-  [InventoryBaseUnit.GRAM]: 'g',
-  [InventoryBaseUnit.MILLILITER]: 'ml',
-  [InventoryBaseUnit.PIECE]: 'pcs',
-};
-
 /**
  * Checks whether an input unit (`kg`, `g`, `l`, `ml`, `pcs`, `dozen`) belongs to a material's base unit family.
  */

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Linking, StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { OrderType } from '@food-platform/shared';

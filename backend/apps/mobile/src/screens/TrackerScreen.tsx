@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -15,7 +15,7 @@ import {
   ServiceRequestType,
   TableSessionStatus,
 } from '@food-platform/shared';
-import { ApiClientError, apiRequest } from '../lib/api';
+import { apiRequest } from '../lib/api';
 import { createRealtimeSocket } from '../lib/socket';
 import { getOrCreateGuestDeviceToken } from '../lib/storage';
 import type {

@@ -4,7 +4,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import {
   ALLOWED_INPUT_UNITS_BY_BASE,
-  computeCostPerBaseUnitMinor,
   computeStockValuationMinor,
   formatMoney,
   fromBaseQuantity,

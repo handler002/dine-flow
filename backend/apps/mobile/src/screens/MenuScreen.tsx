@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -34,7 +34,6 @@ import {
 } from '../lib/storage';
 import type {
   ActiveTableSessionSummary,
-  CartLineItem,
   CartModifierSnapshot,
   MenuCategoryBlock,
   MenuGroupBlock,

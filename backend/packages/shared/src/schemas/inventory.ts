@@ -89,10 +89,6 @@ export const createSupplierSchema = z.object({
   notes: z.string().trim().max(400).nullable().optional(),
 });
 
-export const updateSupplierSchema = createSupplierSchema.partial().extend({
-  is_active: z.boolean().optional(),
-});
-
 export const purchaseLineInputSchema = z.object({
   raw_material_id: z.string().min(1),
   quantity: z.number().positive(),

@@ -11,7 +11,6 @@ import {
   Clock,
   KeyRound,
   RefreshCw,
-  ShieldBan,
   TabletSmartphone,
   Volume2,
   VolumeX,

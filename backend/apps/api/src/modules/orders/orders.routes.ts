@@ -3,6 +3,7 @@ import { PaymentMethod, Role } from '@prisma/client';
 import { PageKey } from '@food-platform/shared';
 import { Router } from 'express';
 import { z } from 'zod';
+import { prisma } from '../../config/prisma.js';
 import {
   optionalStaffAuth,
   requireManagerOverride,
@@ -74,7 +75,18 @@ ordersRouter.post(
             payload.restaurant_id === req.staff.restaurant_id &&
             (payload.role === Role.OWNER || payload.role === Role.MANAGER)
           ) {
-            allowUnpaidTabOverride = true;
+            const manager = await prisma.staffUser.findUnique({
+              where: { id: payload.sub },
+              select: { is_active: true, restaurant_id: true, role: true },
+            });
+            if (
+              manager &&
+              manager.is_active &&
+              manager.restaurant_id === req.staff.restaurant_id &&
+              (manager.role === Role.OWNER || manager.role === Role.MANAGER)
+            ) {
+              allowUnpaidTabOverride = true;
+            }
           }
         } catch {
           // Ignore invalid/expired override header on regular order placement
