@@ -307,6 +307,7 @@ export async function getPublicMenu(slug?: string, restaurantId?: string) {
           description: item.description,
           image_url: item.image_url,
           model_3d_url: item.model_3d_url,
+          model_status: item.model_3d_url ? 'AVAILABLE' : 'COMING_SOON',
           base_price_minor: item.base_price_minor,
           dietary_type: item.dietary_type,
           allergen_tags: item.allergen_tags,

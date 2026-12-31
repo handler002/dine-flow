@@ -10,13 +10,42 @@ import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
+const DISH_IMAGE_URLS: Record<string, string> = {
+  S01: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f2/Paneer_tikka.jpg/960px-Paneer_tikka.jpg',
+  S02: 'https://upload.wikimedia.org/wikipedia/commons/7/79/VegCorn.jpg',
+  S03: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3a/Chicken_Tikka_1.jpg/960px-Chicken_Tikka_1.jpg',
+  S04: 'https://upload.wikimedia.org/wikipedia/commons/d/d1/Aloo_Tikki_served_with_chutneys.jpg',
+  M01: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3e/Dal_Makhani..JPG/960px-Dal_Makhani..JPG',
+  M02: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fb/Butter_Chicken%2C_City_Grill_Kottayam.jpg/960px-Butter_Chicken%2C_City_Grill_Kottayam.jpg',
+  M03: 'https://www.themealdb.com/images/media/meals/xrttsx1487339558.jpg',
+  M04: 'https://upload.wikimedia.org/wikipedia/commons/4/4e/Annapurna_Naan.jpg',
+  M05: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1e/Triangle_paratha_%28cropped%29.JPG/960px-Triangle_paratha_%28cropped%29.JPG',
+  D01: 'https://upload.wikimedia.org/wikipedia/commons/8/82/Shikanji-_served_with_pomegranate%2Cgrated_apple_and_mint.jpg',
+  D02: 'https://upload.wikimedia.org/wikipedia/commons/2/27/Coca_Cola_Flasche_-_Original_Taste.jpg',
+  D03: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a6/Diet_coke_1.jpg/960px-Diet_coke_1.jpg',
+};
+
 async function main() {
   const existing = await prisma.restaurant.findUnique({
     where: { slug: 'spice-garden-bistro' },
   });
 
   if (existing) {
-    console.log('Seed skipped: Spice Garden Bistro already exists.');
+    let backfilled = 0;
+    for (const [itemCode, imageUrl] of Object.entries(DISH_IMAGE_URLS)) {
+      const updated = await prisma.menuItem.updateMany({
+        where: {
+          restaurant_id: existing.id,
+          item_code: itemCode,
+          image_url: null,
+        },
+        data: { image_url: imageUrl },
+      });
+      backfilled += updated.count;
+    }
+    console.log(
+      `Seed skipped: Spice Garden Bistro already exists (backfilled ${backfilled} missing dish image(s)).`
+    );
     return;
   }
 
@@ -238,6 +267,7 @@ async function main() {
       item_code: 'S01',
       name: 'Paneer Tikka',
       description: 'Charcoal-grilled cottage cheese marinated in spices.',
+      image_url: DISH_IMAGE_URLS.S01,
       base_price_minor: 22000,
       dietary_type: DietaryType.VEG,
       allergen_tags: ['DAIRY'],
@@ -270,6 +300,7 @@ async function main() {
   await prisma.menuItem.createMany({
     data: otherDishes.map((dish) => ({
       restaurant_id: restaurant.id,
+      image_url: DISH_IMAGE_URLS[dish.item_code] ?? null,
       ...dish,
     })),
   });

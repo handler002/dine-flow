@@ -27,6 +27,7 @@ import {
   TakeawayTokenTracker,
 } from '@/components/customer/CustomerOrderTracker';
 import { Dish3DPreviewModal } from '@/components/customer/Dish3DPreviewModal';
+import { resolveDishModelAsset } from '@/lib/dish-3d-assets';
 import {
   Badge,
   Button,
@@ -1277,7 +1278,7 @@ export function CustomerMenuView({ mode, tableToken }: CustomerMenuViewProps) {
                               active={favoriteIds.includes(item.id)}
                               onToggle={() => toggleFavoriteDish(item.id)}
                             />
-                            {(item.image_url || item.model_3d_url) && (
+                            {(item.image_url || resolveDishModelAsset(item).hasReal3D) && (
                               <button
                                 type="button"
                                 onClick={() =>
@@ -1287,8 +1288,8 @@ export function CustomerMenuView({ mode, tableToken }: CustomerMenuViewProps) {
                                   })
                                 }
                                 aria-label={
-                                  item.model_3d_url
-                                    ? `Open interactive 360° 3D view of ${item.name}`
+                                  resolveDishModelAsset(item).hasReal3D
+                                    ? `Open 360° 3D configurator for ${item.name}`
                                     : `View photo of ${item.name}`
                                 }
                                 className="group relative h-20 w-20 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 shadow-sm focus:outline-none focus:ring-2 focus:ring-brand"
@@ -1304,10 +1305,10 @@ export function CustomerMenuView({ mode, tableToken }: CustomerMenuViewProps) {
                                     <Box className="h-7 w-7" />
                                   </span>
                                 )}
-                                {item.model_3d_url && (
-                                  <span className="absolute bottom-1 right-1 inline-flex items-center gap-0.5 rounded-md bg-slate-950/85 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 backdrop-blur">
+                                {resolveDishModelAsset(item).hasReal3D && (
+                                  <span className="absolute bottom-1 right-1 inline-flex items-center gap-0.5 rounded-md bg-slate-950/85 px-1.5 py-0.5 text-[10px] font-bold text-orange-300 backdrop-blur">
                                     <Box className="h-2.5 w-2.5" />
-                                    3D
+                                    360°
                                   </span>
                                 )}
                               </button>
