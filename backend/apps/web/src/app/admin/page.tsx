@@ -19,7 +19,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import { formatMoney, PageKey } from '@food-platform/shared';
-import { Badge, Button } from '@/components/ui';
+import { Badge, Button, SkeletonBox, SkeletonHandoff } from '@/components/ui';
 import { ApiClientError, apiRequest } from '@/lib/api';
 import {
   clearAdminSession,
@@ -325,7 +325,24 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* Top KPI Grid */}
+      {/* Top KPI Grid (Skeleton Handoff) */}
+      <SkeletonHandoff
+        loading={loading && !closing}
+        skeleton={
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[0, 1, 2, 3].map((idx) => (
+              <div
+                key={idx}
+                className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+              >
+                <SkeletonBox className="h-3 w-28" />
+                <SkeletonBox className="h-7 w-32" />
+                <SkeletonBox className="h-3 w-36" />
+              </div>
+            ))}
+          </div>
+        }
+      >
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -405,6 +422,7 @@ export default function AdminDashboardPage() {
           )}
         </div>
       </div>
+      </SkeletonHandoff>
 
       {/* Middle Insights Row */}
       <div className="grid gap-4 lg:grid-cols-3">

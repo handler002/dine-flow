@@ -15,6 +15,141 @@ body {
   color: #0f172a;
 }
 
+/* ===== Micro-Interaction Keyframes (reduced-motion safe) ===== */
+@keyframes df-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes df-handoff-in {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes df-btn-progress {
+  0% {
+    transform: translateX(-100%);
+  }
+  50% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes df-squash-pop {
+  0% {
+    transform: scale(1, 1);
+  }
+  30% {
+    transform: scale(1.22, 0.78);
+  }
+  65% {
+    transform: scale(0.92, 1.08);
+  }
+  100% {
+    transform: scale(1, 1);
+  }
+}
+
+@keyframes df-origin-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.86) translateY(-4px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes df-heart-pop {
+  0% {
+    transform: scale(1);
+  }
+  28% {
+    transform: scale(1.36);
+  }
+  55% {
+    transform: scale(0.88);
+  }
+  78% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes df-heart-ring {
+  0% {
+    opacity: 0.75;
+    transform: scale(0.5);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.85);
+  }
+}
+
+.df-skeleton {
+  background: linear-gradient(
+    90deg,
+    #e2e8f0 25%,
+    #f1f5f9 50%,
+    #e2e8f0 75%
+  );
+  background-size: 200% 100%;
+  animation: df-shimmer 1.35s ease-in-out infinite;
+}
+
+.df-handoff-in {
+  animation: df-handoff-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.df-btn-progress-bar {
+  animation: df-btn-progress 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.df-squash-active {
+  animation: df-squash-pop 340ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.df-origin-menu {
+  animation: df-origin-pop 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.df-heart-pop {
+  animation: df-heart-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.df-heart-ring {
+  animation: df-heart-ring 480ms ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .df-skeleton,
+  .df-handoff-in,
+  .df-btn-progress-bar,
+  .df-squash-active,
+  .df-origin-menu,
+  .df-heart-pop,
+  .df-heart-ring {
+    animation: none !important;
+  }
+}
+
 /* 80mm thermal receipt print rules */
 @media print {
   @page {

@@ -5,7 +5,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ChefHat, QrCode, ShoppingBag, ShieldCheck, Store } from 'lucide-react';
 import { formatMoney } from '@food-platform/shared';
-import { Badge, Button, DietaryIndicator, Modal } from '@/components/ui';
+import {
+  Badge,
+  Button,
+  DietaryIndicator,
+  MagneticWrap,
+  Modal,
+  VelocityTiltCard,
+} from '@/components/ui';
 import { apiRequest } from '@/lib/api';
 
 export default function HomePage() {
@@ -64,47 +71,51 @@ export default function HomePage() {
         </div>
 
         <div className="mt-8 grid gap-4 sm:grid-cols-2">
-          <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-soft text-brand">
-                <QrCode className="h-6 w-6" />
+          <VelocityTiltCard maxTilt={6}>
+            <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition-shadow hover:shadow-md">
+              <div>
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                  <QrCode className="h-6 w-6" />
+                </div>
+                <h2 className="mt-4 text-lg font-semibold text-slate-900">
+                  I&apos;m at a Table
+                </h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  Order rounds directly to your table and pay at the end of your
+                  meal.
+                </p>
               </div>
-              <h2 className="mt-4 text-lg font-semibold text-slate-900">
-                I&apos;m at a Table
-              </h2>
-              <p className="mt-1 text-sm text-slate-600">
-                Order rounds directly to your table and pay at the end of your
-                meal.
-              </p>
+              <MagneticWrap className="mt-5">
+                <Button fullWidth onClick={() => setTableModalOpen(true)}>
+                  Enter Table QR Code
+                </Button>
+              </MagneticWrap>
             </div>
-            <Button
-              className="mt-5"
-              fullWidth
-              onClick={() => setTableModalOpen(true)}
-            >
-              Enter Table QR Code
-            </Button>
-          </div>
+          </VelocityTiltCard>
 
-          <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
-                <ShoppingBag className="h-6 w-6" />
+          <VelocityTiltCard maxTilt={6}>
+            <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition-shadow hover:shadow-md">
+              <div>
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+                  <ShoppingBag className="h-6 w-6" />
+                </div>
+                <h2 className="mt-4 text-lg font-semibold text-slate-900">
+                  Takeaway / Self-Pickup
+                </h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  Skip the line, pay upfront, and collect your bag using your
+                  pickup token.
+                </p>
               </div>
-              <h2 className="mt-4 text-lg font-semibold text-slate-900">
-                Takeaway / Self-Pickup
-              </h2>
-              <p className="mt-1 text-sm text-slate-600">
-                Skip the line, pay upfront, and collect your bag using your
-                pickup token.
-              </p>
+              <MagneticWrap className="mt-5">
+                <Link href="/takeaway" className="block">
+                  <Button variant="secondary" fullWidth>
+                    Order Takeaway
+                  </Button>
+                </Link>
+              </MagneticWrap>
             </div>
-            <Link href="/takeaway" className="mt-5 block">
-              <Button variant="secondary" fullWidth>
-                Order Takeaway
-              </Button>
-            </Link>
-          </div>
+          </VelocityTiltCard>
         </div>
 
         {/* UI Kit Smoke Preview & Team Shortcuts */}

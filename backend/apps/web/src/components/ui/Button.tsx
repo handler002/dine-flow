@@ -51,9 +51,9 @@ export function Button({
       type={type}
       disabled={isDisabled}
       className={[
-        'inline-flex items-center justify-center gap-2 font-medium transition-colors',
+        'relative inline-flex items-center justify-center gap-2 overflow-hidden font-medium transition-all duration-150 active:scale-[0.98]',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1',
-        'disabled:cursor-not-allowed disabled:opacity-55',
+        'disabled:cursor-not-allowed disabled:opacity-65',
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
         fullWidth ? 'w-full' : '',
@@ -63,6 +63,14 @@ export function Button({
         .join(' ')}
       {...props}
     >
+      {isLoading && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-1 overflow-hidden bg-black/15"
+        >
+          <span className="df-btn-progress-bar block h-full w-1/2 rounded-full bg-white/90" />
+        </span>
+      )}
       {isLoading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
       {children}
     </button>

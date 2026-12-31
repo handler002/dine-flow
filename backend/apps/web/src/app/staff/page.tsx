@@ -35,7 +35,12 @@ import {
   StaffTableDetailModal,
   type EmptyTableOption,
 } from '@/components/staff/StaffTableDetailModal';
-import { Badge, Button, Modal } from '@/components/ui';
+import {
+  Badge,
+  Button,
+  HoldToConfirmButton,
+  Modal,
+} from '@/components/ui';
 import { ApiClientError, apiRequest } from '@/lib/api';
 import {
   getAdminSession,
@@ -1282,14 +1287,13 @@ export default function StaffTabletPage() {
           >
             Reject (Table Empty)
           </Button>
-          <Button
-            variant="danger"
-            isLoading={Boolean(actionBusyId)}
-            onClick={() => handleRejectOrder(true)}
-          >
-            <ShieldBan className="h-4 w-4" />
-            Reject + Block Device (24h)
-          </Button>
+          <HoldToConfirmButton
+            label="Hold to Reject + Block (24h)"
+            holdingLabel="Keep holding to block..."
+            doneLabel="Blocked"
+            disabled={Boolean(actionBusyId)}
+            onConfirm={() => handleRejectOrder(true)}
+          />
         </div>
       </Modal>
 

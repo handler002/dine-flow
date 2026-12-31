@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Download, Info, Printer, RefreshCw, RotateCcw, Star } from 'lucide-react';
 import { formatMoney } from '@food-platform/shared';
-import { Badge, Button, Modal } from '@/components/ui';
+import { Badge, Button, Modal, TabPillGlide } from '@/components/ui';
 import { ApiClientError, apiRequest } from '@/lib/api';
 import { getAdminSession } from '@/lib/admin-auth';
 import {
@@ -508,29 +508,19 @@ export function ReportsWorkspace({
         </div>
       </div>
 
-      {/* Scrollable Tabs on Mobile (390px safe) */}
-      <div className="flex gap-2 overflow-x-auto pb-1">
-        {[
-          { id: 'DAILY_CLOSING' as const, label: 'Daily Closing' },
-          { id: 'SALES' as const, label: 'Sales & Item Velocity' },
-          { id: 'AUDIT_VOIDS' as const, label: 'Audit & Voids' },
-          { id: 'TAX_INVOICES' as const, label: 'Tax & Invoices' },
-          { id: 'FEEDBACK' as const, label: 'Customer Feedback' },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id)}
-            className={[
-              'shrink-0 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition-colors',
-              activeTab === tab.id
-                ? 'bg-slate-900 text-white'
-                : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50',
-            ].join(' ')}
-          >
-            {tab.label}
-          </button>
-        ))}
+      {/* Scrollable Tab Pill Glide on Mobile (390px safe) */}
+      <div className="overflow-x-auto pb-1">
+        <TabPillGlide<ReportTab>
+          activeId={activeTab}
+          onChange={setActiveTab}
+          tabs={[
+            { id: 'DAILY_CLOSING', label: 'Daily Closing' },
+            { id: 'SALES', label: 'Sales & Item Velocity' },
+            { id: 'AUDIT_VOIDS', label: 'Audit & Voids' },
+            { id: 'TAX_INVOICES', label: 'Tax & Invoices' },
+            { id: 'FEEDBACK', label: 'Customer Feedback' },
+          ]}
+        />
       </div>
 
       {error && (

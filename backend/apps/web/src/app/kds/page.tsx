@@ -22,7 +22,13 @@ import {
   resolveAllowedPages,
   type PublicMenuItemDTO,
 } from '@food-platform/shared';
-import { Badge, Button, Modal } from '@/components/ui';
+import {
+  Badge,
+  Button,
+  Modal,
+  SkeletonBox,
+  TabPillGlide,
+} from '@/components/ui';
 import { ApiClientError, apiRequest } from '@/lib/api';
 import {
   getAdminSession,
@@ -528,9 +534,10 @@ export default function KdsPage() {
           <form onSubmit={handleKdsPinUnlock} className="mt-5 space-y-4">
             <div className="grid grid-cols-2 gap-2">
               {staffListLoading ? (
-                <p className="col-span-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-4 text-center text-xs text-slate-400">
-                  Loading kitchen staff...
-                </p>
+                <div className="col-span-2 grid grid-cols-2 gap-2">
+                  <SkeletonBox className="h-14 opacity-25" />
+                  <SkeletonBox className="h-14 opacity-25" />
+                </div>
               ) : kdsStaffList.length === 0 ? (
                 <p className="col-span-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-4 text-center text-xs text-slate-400">
                   No Kitchen staff accounts have KDS access enabled. Add one in
@@ -682,35 +689,17 @@ export default function KdsPage() {
           </div>
         </div>
 
-        {/* Station Filter Bar */}
-        <div className="mx-auto mt-3 flex max-w-7xl gap-2 overflow-x-auto pb-1">
-          <button
-            type="button"
-            onClick={() => setSelectedStationId('')}
-            className={[
-              'shrink-0 rounded-xl px-3.5 py-1.5 text-xs font-semibold',
-              selectedStationId === ''
-                ? 'bg-brand text-white'
-                : 'bg-slate-800 text-slate-300 hover:bg-slate-700',
-            ].join(' ')}
-          >
-            All Stations
-          </button>
-          {stations.map((st) => (
-            <button
-              key={st.id}
-              type="button"
-              onClick={() => setSelectedStationId(st.id)}
-              className={[
-                'shrink-0 rounded-xl px-3.5 py-1.5 text-xs font-semibold',
-                selectedStationId === st.id
-                  ? 'bg-brand text-white'
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700',
-              ].join(' ')}
-            >
-              {st.name}
-            </button>
-          ))}
+        {/* Station Filter Bar (Tab Pill Glide) */}
+        <div className="mx-auto mt-3 max-w-7xl overflow-x-auto pb-1">
+          <TabPillGlide<string>
+            variant="dark"
+            activeId={selectedStationId}
+            onChange={setSelectedStationId}
+            tabs={[
+              { id: '', label: 'All Stations' },
+              ...stations.map((st) => ({ id: st.id, label: st.name })),
+            ]}
+          />
         </div>
       </header>
 
