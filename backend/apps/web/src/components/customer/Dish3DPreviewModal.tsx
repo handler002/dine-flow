@@ -1,9 +1,12 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Box,
   Clock,
+  Image as ImageIcon,
+  Loader2,
   Pause,
   Play,
   Plus,
@@ -24,10 +27,25 @@ export interface Dish3DPreviewModalProps {
   onCustomizeAndAdd: () => void;
 }
 
+function isWebGLAvailable(): boolean {
+  try {
+    const canvas = document.createElement('canvas');
+    return Boolean(
+      window.WebGLRenderingContext &&
+        (canvas.getContext('webgl2') || canvas.getContext('webgl'))
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Interactive Live 3D Visual Dish Previewer.
- * Uses hardware-accelerated CSS 3D transforms, multi-layer translateZ depth,
- * pointer/touch drag orbit, dynamic specular lighting sheen, auto-spin turntable, and zoom.
+ * Genuine Interactive 360° GLB/GLTF 3D Food Viewer powered by Three.js.
+ * - Lazy-imports Three.js, GLTFLoader, OrbitControls, and RoomEnvironment ONLY
+ *   when a dish actually has a real .glb/.gltf model_3d_url.
+ * - Full GPU resource disposal when modal closes.
+ * - Honest high-resolution food photo fallback when no 3D model exists, WebGL is
+ *   unavailable, or loading fails (never fakes 3D with a flat image).
  */
 export function Dish3DPreviewModal({
   open,
@@ -37,33 +55,27 @@ export function Dish3DPreviewModal({
   onClose,
   onCustomizeAndAdd,
 }: Dish3DPreviewModalProps) {
-  const [rotX, setRotX] = useState(8);
-  const [rotY, setRotY] = useState(-10);
-  const [zoom, setZoom] = useState(1);
-  const [autoSpin, setAutoSpin] = useState(true);
-  const [isDragging, setIsDragging] = useState(false);
-
-  const dragStartRef = useRef<{
-    x: number;
-    y: number;
-    rotX: number;
-    rotY: number;
+  const mountRef = useRef<HTMLDivElement>(null);
+  const controlsRef = useRef<{
+    autoRotate: boolean;
+    reset: () => void;
+    object: { position: { length: () => number; multiplyScalar: (s: number) => void } };
+    target: { clone: () => { x: number; y: number; z: number } };
+    update: () => void;
   } | null>(null);
-  const rafRef = useRef<number | null>(null);
-  const startTimeRef = useRef<number>(0);
+  const zoomFnRef = useRef<((factor: number) => void) | null>(null);
+  const resetFnRef = useRef<(() => void) | null>(null);
 
-  // Reset view whenever a new dish opens
-  useEffect(() => {
-    if (!open) return;
-    setRotX(8);
-    setRotY(-10);
-    setZoom(1);
-    setAutoSpin(true);
-    setIsDragging(false);
-    startTimeRef.current = performance.now();
-  }, [open, item?.id]);
+  const [autoRotate, setAutoRotate] = useState(true);
+  const [loadState, setLoadState] = useState<
+    'IDLE' | 'LOADING' | 'READY' | 'NO_MODEL' | 'NO_WEBGL' | 'ERROR'
+  >('IDLE');
+  const [loadProgress, setLoadProgress] = useState(0);
+  const [errorDetail, setErrorDetail] = useState<string | null>(null);
 
-  // Close on Escape
+  const modelUrl = item?.model_3d_url?.trim() || null;
+
+  // Escape key closes modal
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -73,278 +85,505 @@ export function Dish3DPreviewModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
-  // Smooth gentle turntable sway/orbit when auto-spin is active
+  // Keep OrbitControls autoRotate synced with UI toggle
   useEffect(() => {
-    if (!open || !autoSpin || isDragging) return;
-
-    const animate = (now: number) => {
-      const elapsed = (now - startTimeRef.current) / 1000;
-      setRotY(Math.sin(elapsed * 0.85) * 26);
-      setRotX(8 + Math.cos(elapsed * 0.65) * 9);
-      rafRef.current = requestAnimationFrame(animate);
-    };
-
-    rafRef.current = requestAnimationFrame(animate);
-    return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-    };
-  }, [open, autoSpin, isDragging]);
-
-  if (!open || !item || !item.image_url) return null;
-
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.currentTarget.setPointerCapture(e.pointerId);
-    setIsDragging(true);
-    setAutoSpin(false);
-    dragStartRef.current = {
-      x: e.clientX,
-      y: e.clientY,
-      rotX,
-      rotY,
-    };
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragStartRef.current) return;
-    const dx = e.clientX - dragStartRef.current.x;
-    const dy = e.clientY - dragStartRef.current.y;
-    const nextY = Math.max(-42, Math.min(42, dragStartRef.current.rotY + dx * 0.35));
-    const nextX = Math.max(-32, Math.min(32, dragStartRef.current.rotX - dy * 0.3));
-    setRotY(nextY);
-    setRotX(nextX);
-  };
-
-  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
+    if (controlsRef.current) {
+      controlsRef.current.autoRotate = autoRotate;
     }
-    setIsDragging(false);
-    dragStartRef.current = null;
-  };
+  }, [autoRotate]);
 
-  const handleReset = () => {
-    setRotX(8);
-    setRotY(-10);
-    setZoom(1);
-    startTimeRef.current = performance.now();
-    setAutoSpin(true);
-  };
+  // Initialize Three.js WebGL scene ONLY when opening a dish with a real .glb/.gltf model
+  useEffect(() => {
+    if (!open || !item) return;
 
-  // Specular highlight position tracks tilt angle
-  const sheenX = 50 + rotY * 1.4;
-  const sheenY = 50 - rotX * 1.4;
+    if (!modelUrl) {
+      setLoadState('NO_MODEL');
+      setErrorDetail(null);
+      return;
+    }
+
+    if (!isWebGLAvailable()) {
+      setLoadState('NO_WEBGL');
+      setErrorDetail('WebGL is not supported on this browser or device.');
+      return;
+    }
+
+    const container = mountRef.current;
+    if (!container) return;
+
+    let disposed = false;
+    let rafId = 0;
+    let resizeObserver: ResizeObserver | null = null;
+    let cleanupScene: (() => void) | null = null;
+
+    setLoadState('LOADING');
+    setLoadProgress(0);
+    setErrorDetail(null);
+    setAutoRotate(true);
+
+    void (async () => {
+      try {
+        const [THREE, { GLTFLoader }, { OrbitControls }, { RoomEnvironment }] =
+          await Promise.all([
+            import('three'),
+            import('three/examples/jsm/loaders/GLTFLoader.js'),
+            import('three/examples/jsm/controls/OrbitControls.js'),
+            import('three/examples/jsm/environments/RoomEnvironment.js'),
+          ]);
+
+        if (disposed) return;
+
+        const width = container.clientWidth || 480;
+        const height = container.clientHeight || 360;
+
+        // Warm studio scene matching DineFlow's restaurant aesthetic
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color('#f8fafc');
+
+        const camera = new THREE.PerspectiveCamera(36, width / height, 0.05, 100);
+        const defaultCameraPos = new THREE.Vector3(0, 1.35, 3.1);
+        camera.position.copy(defaultCameraPos);
+
+        const renderer = new THREE.WebGLRenderer({
+          antialias: true,
+          powerPreference: 'high-performance',
+          alpha: false,
+        });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(width, height);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.08;
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+        container.innerHTML = '';
+        container.appendChild(renderer.domElement);
+
+        // Studio environment map (IBL) for photorealistic glaze/oil/ceramic reflections
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        const roomEnv = new RoomEnvironment();
+        const envTarget = pmrem.fromScene(roomEnv, 0.04);
+        scene.environment = envTarget.texture;
+        roomEnv.dispose();
+        pmrem.dispose();
+
+        // Warm restaurant key + fill + rim lighting
+        const hemiLight = new THREE.HemisphereLight('#fffaf0', '#cbd5e1', 0.9);
+        scene.add(hemiLight);
+
+        const keyLight = new THREE.DirectionalLight('#fff5e6', 2.0);
+        keyLight.position.set(3.5, 5.5, 4.0);
+        keyLight.castShadow = true;
+        keyLight.shadow.mapSize.set(1024, 1024);
+        keyLight.shadow.camera.near = 0.5;
+        keyLight.shadow.camera.far = 16;
+        keyLight.shadow.bias = -0.0005;
+        keyLight.shadow.radius = 4;
+        scene.add(keyLight);
+
+        const fillLight = new THREE.DirectionalLight('#e2e8f0', 0.75);
+        fillLight.position.set(-4.0, 2.5, -2.5);
+        scene.add(fillLight);
+
+        const rimLight = new THREE.DirectionalLight('#ffedd5', 0.85);
+        rimLight.position.set(0, 3.0, -4.5);
+        scene.add(rimLight);
+
+        // Soft studio shadow-receiving ground plane
+        const shadowGeo = new THREE.CircleGeometry(2.6, 64);
+        const shadowMat = new THREE.ShadowMaterial({ opacity: 0.18 });
+        const shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
+        shadowPlane.rotation.x = -Math.PI / 2;
+        shadowPlane.position.y = -0.01;
+        shadowPlane.receiveShadow = true;
+        scene.add(shadowPlane);
+
+        // Orbit Controls (full 360° desktop mouse + Android/iOS touch + scroll/pinch zoom)
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.07;
+        controls.enablePan = false;
+        controls.minDistance = 1.15;
+        controls.maxDistance = 6.0;
+        controls.maxPolarAngle = Math.PI * 0.49; // Prevent clipping under the table
+        controls.autoRotate = true;
+        controls.autoRotateSpeed = 1.6;
+        controls.target.set(0, 0.28, 0);
+        controls.update();
+
+        controlsRef.current = controls;
+
+        // Explicit zoom helper for +/- buttons
+        zoomFnRef.current = (factor: number) => {
+          const offset = camera.position.clone().sub(controls.target);
+          const nextLen = Math.max(
+            controls.minDistance,
+            Math.min(controls.maxDistance, offset.length() * factor)
+          );
+          offset.setLength(nextLen);
+          camera.position.copy(controls.target).add(offset);
+          controls.update();
+        };
+
+        let resetCamPos = defaultCameraPos.clone();
+        let resetTarget = new THREE.Vector3(0, 0.28, 0);
+
+        resetFnRef.current = () => {
+          camera.position.copy(resetCamPos);
+          controls.target.copy(resetTarget);
+          controls.update();
+        };
+
+        let loadedRoot: InstanceType<typeof THREE.Object3D> | null = null;
+
+        // Dispose everything safely when modal closes
+        cleanupScene = () => {
+          cancelAnimationFrame(rafId);
+          resizeObserver?.disconnect();
+          controls.dispose();
+          controlsRef.current = null;
+          zoomFnRef.current = null;
+          resetFnRef.current = null;
+
+          const disposeObject = (obj: InstanceType<typeof THREE.Object3D>) => {
+            obj.traverse((child) => {
+              const mesh = child as InstanceType<typeof THREE.Mesh>;
+              if (mesh.geometry) mesh.geometry.dispose();
+              if (mesh.material) {
+                const mats = Array.isArray(mesh.material)
+                  ? mesh.material
+                  : [mesh.material];
+                for (const mat of mats) {
+                  for (const val of Object.values(mat)) {
+                    if (
+                      val &&
+                      typeof val === 'object' &&
+                      'isTexture' in val &&
+                      typeof (val as { dispose: () => void }).dispose === 'function'
+                    ) {
+                      (val as { dispose: () => void }).dispose();
+                    }
+                  }
+                  mat.dispose();
+                }
+              }
+            });
+          };
+
+          if (loadedRoot) disposeObject(loadedRoot);
+          shadowGeo.dispose();
+          shadowMat.dispose();
+          envTarget.dispose();
+          renderer.dispose();
+          if (renderer.domElement.parentNode === container) {
+            container.removeChild(renderer.domElement);
+          }
+        };
+
+        // Load real GLB/GLTF model
+        const loader = new GLTFLoader();
+        loader.setCrossOrigin('anonymous');
+
+        loader.load(
+          modelUrl,
+          (gltf) => {
+            if (disposed) return;
+
+            loadedRoot = gltf.scene;
+
+            // Enable realistic cast/receive shadows on all food meshes
+            loadedRoot.traverse((child) => {
+              const mesh = child as InstanceType<typeof THREE.Mesh>;
+              if (mesh.isMesh) {
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+              }
+            });
+
+            // Auto-normalize scale & center on table surface
+            const box = new THREE.Box3().setFromObject(loadedRoot);
+            const size = box.getSize(new THREE.Vector3());
+            const center = box.getCenter(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z, 0.001);
+            const targetSize = 1.65;
+            const scale = targetSize / maxDim;
+
+            loadedRoot.scale.setScalar(scale);
+            loadedRoot.position.set(
+              -center.x * scale,
+              -box.min.y * scale,
+              -center.z * scale
+            );
+            scene.add(loadedRoot);
+
+            // Re-frame camera nicely around normalized dish height
+            const fittedHeight = Math.max(0.25, size.y * scale);
+            resetTarget = new THREE.Vector3(0, fittedHeight * 0.42, 0);
+            resetCamPos = new THREE.Vector3(
+              0,
+              Math.max(1.0, fittedHeight * 1.15),
+              2.9
+            );
+            camera.position.copy(resetCamPos);
+            controls.target.copy(resetTarget);
+            controls.update();
+
+            setLoadProgress(100);
+            setLoadState('READY');
+          },
+          (event) => {
+            if (disposed || !event.total) return;
+            setLoadProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)));
+          },
+          () => {
+            if (disposed) return;
+            setLoadState('ERROR');
+            setErrorDetail('Could not load this 3D dish model. Showing high-res photo instead.');
+          }
+        );
+
+        // Keep canvas sharp on window/modal resize
+        resizeObserver = new ResizeObserver((entries) => {
+          const entry = entries[0];
+          if (!entry || disposed) return;
+          const w = Math.max(1, Math.floor(entry.contentRect.width));
+          const h = Math.max(1, Math.floor(entry.contentRect.height));
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+          renderer.setSize(w, h);
+        });
+        resizeObserver.observe(container);
+
+        // Render loop
+        const renderLoop = () => {
+          if (disposed) return;
+          rafId = requestAnimationFrame(renderLoop);
+          controls.update();
+          renderer.render(scene, camera);
+        };
+        renderLoop();
+      } catch {
+        if (!disposed) {
+          setLoadState('ERROR');
+          setErrorDetail('3D viewer failed to initialize. Showing photo preview.');
+        }
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      cleanupScene?.();
+    };
+  }, [open, item, modelUrl]);
+
+  const handleReset = useCallback(() => {
+    resetFnRef.current?.();
+  }, []);
+
+  if (!open || !item) return null;
+
+  const isReal3DActive = loadState === 'READY';
+  const showPhotoFallback =
+    loadState === 'NO_MODEL' || loadState === 'NO_WEBGL' || loadState === 'ERROR';
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 backdrop-blur-md sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-sm sm:p-6"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label={`3D preview of ${item.name}`}
+      aria-label={
+        modelUrl ? `360° 3D view of ${item.name}` : `Photo preview of ${item.name}`
+      }
     >
       <div
-        className="relative flex w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-slate-700/80 bg-slate-900 text-slate-100 shadow-2xl"
+        className="df-handoff-in relative flex w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/20 text-amber-400">
-              <Box className="h-4 w-4" />
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <span
+              className={[
+                'inline-flex h-8 w-8 items-center justify-center rounded-xl',
+                modelUrl && !showPhotoFallback
+                  ? 'bg-brand-soft text-brand'
+                  : 'bg-slate-100 text-slate-600',
+              ].join(' ')}
+            >
+              {modelUrl && !showPhotoFallback ? (
+                <Box className="h-4 w-4" />
+              ) : (
+                <ImageIcon className="h-4 w-4" />
+              )}
             </span>
             <div>
-              <h2 className="text-sm font-bold text-white">Live 3D View</h2>
-              <p className="text-[11px] text-slate-400">
-                Drag or swipe to rotate the dish
+              <h2 className="text-sm font-bold text-slate-900">
+                {modelUrl && !showPhotoFallback
+                  ? 'Interactive 360° 3D Dish'
+                  : 'Dish Photo Preview'}
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                {modelUrl && !showPhotoFallback
+                  ? 'Drag to rotate 360° · Scroll or pinch to zoom'
+                  : 'High-resolution photo (3D model not uploaded yet)'}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close 3D preview"
-            className="rounded-xl p-2 text-slate-400 hover:bg-slate-800 hover:text-white"
+            aria-label="Close dish preview"
+            className="rounded-xl p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Interactive 3D Stage */}
-        <div
-          className={[
-            'relative flex h-80 touch-none select-none items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_35%,#334155_0%,#0f172a_65%,#020617_100%)] sm:h-96',
-            isDragging ? 'cursor-grabbing' : 'cursor-grab',
-          ].join(' ')}
-          style={{ perspective: '1100px' }}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-        >
-          {/* Floating ambient spotlight behind the plate */}
-          <div
-            className="pointer-events-none absolute h-56 w-56 rounded-full bg-amber-400/15 blur-3xl transition-transform duration-150"
-            style={{
-              transform: `translate(${rotY * 1.2}px, ${-rotX * 1.2}px)`,
-            }}
-          />
-
-          {/* 3D Layered Object */}
-          <div
-            className="relative h-60 w-60 sm:h-64 sm:w-64"
-            style={{
-              transformStyle: 'preserve-3d',
-              transform: `scale(${zoom}) rotateX(${rotX}deg) rotateY(${rotY}deg)`,
-              transition: isDragging ? 'none' : 'transform 120ms ease-out',
-            }}
-          >
-            {/* Bottom 3D Plate Drop Shadow */}
+        {/* Viewing Stage */}
+        <div className="relative h-80 w-full overflow-hidden bg-slate-50 sm:h-96">
+          {/* WebGL mount container (kept mounted while loading real GLB/GLTF) */}
+          {modelUrl && !showPhotoFallback && (
             <div
-              className="pointer-events-none absolute inset-4 rounded-full bg-black/60 blur-2xl"
-              style={{ transform: 'translateZ(-50px) translateY(22px)' }}
+              ref={mountRef}
+              className="h-full w-full cursor-grab touch-none active:cursor-grabbing"
             />
+          )}
 
-            {/* Back Extruded Ceramic Rim Layer */}
-            <div
-              className="pointer-events-none absolute inset-0 rounded-[2rem] border border-slate-600/70 bg-gradient-to-br from-slate-700 via-slate-800 to-slate-950 shadow-2xl"
-              style={{ transform: 'translateZ(-18px)' }}
-            />
-
-            {/* Mid Metallic Ring Layer */}
-            <div
-              className="pointer-events-none absolute inset-1.5 rounded-[1.75rem] border border-amber-300/25 bg-slate-900"
-              style={{ transform: 'translateZ(-6px)' }}
-            />
-
-            {/* Primary Dish Image Surface */}
-            <div
-              className="absolute inset-2 overflow-hidden rounded-[1.5rem] border border-white/15 bg-slate-800 shadow-[0_20px_50px_rgba(0,0,0,0.6)]"
-              style={{ transform: 'translateZ(10px)' }}
-            >
-              <img
-                src={item.image_url}
-                alt={item.name}
-                draggable={false}
-                className="h-full w-full object-cover"
-              />
-              {/* Dynamic Specular Lighting Sheen */}
-              <div
-                className="pointer-events-none absolute inset-0"
-                style={{
-                  background: `radial-gradient(circle at ${sheenX}% ${sheenY}%, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.06) 35%, transparent 65%)`,
-                }}
-              />
-              {/* Soft bottom vignette for contrast */}
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-slate-950/80 to-transparent" />
-            </div>
-
-            {/* Floating Z-Layer: Dietary & Bestseller Chips */}
-            <div
-              className="pointer-events-none absolute left-4 top-4 flex items-center gap-1.5 rounded-full border border-white/20 bg-slate-950/75 px-2.5 py-1 text-[11px] font-semibold text-white shadow-lg backdrop-blur"
-              style={{ transform: 'translateZ(38px)' }}
-            >
-              <DietaryIndicator dietaryType={item.dietary_type} />
-              <span>{item.is_bestseller ? 'Bestseller' : 'Fresh'}</span>
-            </div>
-
-            {/* Floating Z-Layer: Price Tag */}
-            <div
-              className="pointer-events-none absolute bottom-4 right-4 rounded-full border border-amber-300/40 bg-amber-400 px-3 py-1 text-xs font-extrabold text-slate-950 shadow-xl"
-              style={{ transform: 'translateZ(44px)' }}
-            >
-              {formatMoney(item.base_price_minor, currency)}
-            </div>
-
-            {/* Floating Z-Layer: Prep Time */}
-            <div
-              className="pointer-events-none absolute bottom-4 left-4 inline-flex items-center gap-1 rounded-full border border-white/20 bg-slate-950/75 px-2.5 py-1 text-[11px] font-medium text-slate-100 shadow-lg backdrop-blur"
-              style={{ transform: 'translateZ(34px)' }}
-            >
-              <Clock className="h-3 w-3 text-amber-400" />~
-              {item.prep_time_minutes}m
-            </div>
-          </div>
-
-          {/* 3D Angle Readout */}
-          <div className="pointer-events-none absolute left-4 top-3 rounded-full border border-slate-700/80 bg-slate-950/70 px-2.5 py-1 font-mono text-[10px] text-slate-300">
-            3D · {Math.round(rotY)}° / {Math.round(rotX)}°
-          </div>
-
-          {/* Interactive Controls Bar */}
-          <div
-            className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-2xl border border-slate-700/80 bg-slate-950/85 px-2.5 py-1.5 shadow-xl backdrop-blur"
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                startTimeRef.current = performance.now();
-                setAutoSpin((s) => !s);
-              }}
-              className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-800"
-              title={autoSpin ? 'Pause 3D rotation' : 'Resume 3D rotation'}
-            >
-              {autoSpin ? (
-                <Pause className="h-3.5 w-3.5 text-amber-400" />
-              ) : (
-                <Play className="h-3.5 w-3.5 text-emerald-400" />
+          {/* Loading overlay */}
+          {loadState === 'LOADING' && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-50/95">
+              <Loader2 className="h-8 w-8 animate-spin text-brand" />
+              <div className="text-center">
+                <p className="text-sm font-semibold text-slate-800">
+                  Loading 3D dish model...
+                </p>
+                <p className="text-xs text-slate-500">
+                  {loadProgress > 0 ? `${loadProgress}% loaded` : 'Preparing WebGL studio'}
+                </p>
+              </div>
+              {loadProgress > 0 && (
+                <div className="h-1.5 w-44 overflow-hidden rounded-full bg-slate-200">
+                  <div
+                    className="h-full rounded-full bg-brand transition-all duration-150"
+                    style={{ width: `${loadProgress}%` }}
+                  />
+                </div>
               )}
-              {autoSpin ? 'Pause' : 'Spin'}
-            </button>
-            <span className="h-4 w-px bg-slate-700" />
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.max(0.85, Number((z - 0.15).toFixed(2))))}
-              aria-label="Zoom out"
-              className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white"
-            >
-              <ZoomOut className="h-3.5 w-3.5" />
-            </button>
-            <span className="w-9 text-center font-mono text-[11px] text-slate-300">
-              {Math.round(zoom * 100)}%
-            </span>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(1.45, Number((z + 0.15).toFixed(2))))}
-              aria-label="Zoom in"
-              className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white"
-            >
-              <ZoomIn className="h-3.5 w-3.5" />
-            </button>
-            <span className="h-4 w-px bg-slate-700" />
-            <button
-              type="button"
-              onClick={handleReset}
-              aria-label="Reset 3D view"
-              className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white"
-              title="Reset view"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-            </button>
-          </div>
+            </div>
+          )}
+
+          {/* Honest High-Res Photo Fallback (when no GLB exists, WebGL unavailable, or load failed) */}
+          {showPhotoFallback && (
+            <div className="relative flex h-full w-full items-center justify-center bg-gradient-to-b from-orange-50/50 to-slate-100">
+              {item.image_url ? (
+                <img
+                  src={item.image_url}
+                  alt={item.name}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <div className="flex flex-col items-center gap-2 text-slate-400">
+                  <ImageIcon className="h-10 w-10" />
+                  <p className="text-xs font-medium">No photo available</p>
+                </div>
+              )}
+              {errorDetail && (
+                <div className="absolute inset-x-3 top-3 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/95 px-3 py-2 text-xs font-medium text-amber-800 shadow-sm backdrop-blur">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>{errorDetail}</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Live 3D Instruction Badge */}
+          {isReal3DActive && (
+            <div className="pointer-events-none absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/90 px-3 py-1 text-[11px] font-semibold text-slate-700 shadow-sm backdrop-blur">
+              <Box className="h-3.5 w-3.5 text-brand" />
+              Drag to rotate 360°
+            </div>
+          )}
+
+          {/* Real 3D Camera Controls */}
+          {isReal3DActive && (
+            <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-2xl border border-slate-200 bg-white/95 px-2.5 py-1.5 shadow-lg backdrop-blur">
+              <button
+                type="button"
+                onClick={() => setAutoRotate((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                title={autoRotate ? 'Pause auto-rotation' : 'Start auto-rotation'}
+              >
+                {autoRotate ? (
+                  <Pause className="h-3.5 w-3.5 text-brand" />
+                ) : (
+                  <Play className="h-3.5 w-3.5 text-emerald-600" />
+                )}
+                {autoRotate ? 'Pause' : 'Auto Rotate'}
+              </button>
+              <span className="h-4 w-px bg-slate-200" />
+              <button
+                type="button"
+                onClick={() => zoomFnRef.current?.(0.82)}
+                aria-label="Zoom in"
+                title="Zoom in"
+                className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              >
+                <ZoomIn className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => zoomFnRef.current?.(1.22)}
+                aria-label="Zoom out"
+                title="Zoom out"
+                className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              >
+                <ZoomOut className="h-4 w-4" />
+              </button>
+              <span className="h-4 w-px bg-slate-200" />
+              <button
+                type="button"
+                onClick={handleReset}
+                aria-label="Reset camera view"
+                title="Reset camera view"
+                className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              >
+                <RotateCcw className="h-4 w-4" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Dish Details & Action */}
-        <div className="space-y-3 p-5">
+        <div className="space-y-3 border-t border-slate-100 p-5">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <DietaryIndicator dietaryType={item.dietary_type} />
+                <DietaryIndicator dietaryType={item.dietary_type} showLabel />
+                {item.is_bestseller && <Badge variant="brand">Bestseller</Badge>}
                 {!item.is_in_stock && <Badge variant="danger">Sold Out</Badge>}
               </div>
-              <h3 className="mt-1 text-lg font-bold text-white">{item.name}</h3>
+              <h3 className="mt-1.5 text-lg font-bold text-slate-900">
+                {item.name}
+              </h3>
               {item.description && (
-                <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
                   {item.description}
                 </p>
               )}
-              {item.allergen_tags.length > 0 && (
-                <p className="mt-1.5 text-[11px] text-amber-300/90">
-                  Allergens: {item.allergen_tags.join(', ')}
-                </p>
-              )}
+              <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                <span className="inline-flex items-center gap-1">
+                  <Clock className="h-3 w-3" />~{item.prep_time_minutes} mins
+                </span>
+                {item.allergen_tags.length > 0 && (
+                  <span className="text-amber-700">
+                    Allergens: {item.allergen_tags.join(', ')}
+                  </span>
+                )}
+              </div>
             </div>
-            <p className="shrink-0 text-lg font-extrabold text-amber-400">
+            <p className="shrink-0 text-lg font-extrabold text-slate-900">
               {formatMoney(item.base_price_minor, currency)}
             </p>
           </div>
@@ -361,7 +600,7 @@ export function Dish3DPreviewModal({
               }}
             >
               <Plus className="h-4 w-4" />
-              {!item.is_in_stock ? 'Sold Out' : 'Customize & Add'}
+              {!item.is_in_stock ? 'Sold Out' : 'Customize & Add to Cart'}
             </Button>
           </div>
         </div>

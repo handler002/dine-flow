@@ -70,6 +70,7 @@ interface MenuItem {
   name: string;
   description: string | null;
   image_url: string | null;
+  model_3d_url?: string | null;
   base_price_minor: number;
   dietary_type: string;
   allergen_tags: string[];
@@ -122,6 +123,7 @@ export default function AdminMenuPage() {
   const [itemStockCount, setItemStockCount] = useState('20');
   const [itemDeliveryAvail, setItemDeliveryAvail] = useState(true);
   const [itemImageUrl, setItemImageUrl] = useState('');
+  const [itemModel3dUrl, setItemModel3dUrl] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
 
   // Link Modifiers Modal
@@ -245,6 +247,7 @@ export default function AdminMenuPage() {
     setItemStockCount('20');
     setItemDeliveryAvail(true);
     setItemImageUrl('');
+    setItemModel3dUrl('');
     setItemModalOpen(true);
   };
 
@@ -263,6 +266,7 @@ export default function AdminMenuPage() {
     setItemStockCount(String(item.stock_count ?? 0));
     setItemDeliveryAvail(item.available_for_delivery);
     setItemImageUrl(item.image_url ?? '');
+    setItemModel3dUrl(item.model_3d_url ?? '');
     setItemModalOpen(true);
   };
 
@@ -308,6 +312,7 @@ export default function AdminMenuPage() {
         name: itemName.trim(),
         description: itemDesc.trim() || null,
         image_url: itemImageUrl.trim() || null,
+        model_3d_url: itemModel3dUrl.trim() || null,
         base_price_minor: Math.max(
           0,
           Math.round((Number(itemPriceMajor) || 0) * 100)
@@ -1236,6 +1241,24 @@ export default function AdminMenuPage() {
                   className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-slate-700">
+                Real 3D Model URL (Optional — .glb / .gltf)
+              </label>
+              <input
+                type="text"
+                value={itemModel3dUrl}
+                onChange={(e) => setItemModel3dUrl(e.target.value)}
+                placeholder="https://cdn.example.com/paneer-tikka.glb or /models/paneer-tikka.glb"
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Only dishes with a real GLB/GLTF 3D model show the interactive
+                360° 3D badge. Without a model, guests see the high-resolution
+                food photo.
+              </p>
             </div>
           </div>
 

@@ -456,6 +456,7 @@ model MenuItem {
   name                   String
   description            String?
   image_url              String?
+  model_3d_url           String?
   base_price_minor       Int
   dietary_type           DietaryType @default(VEG)
   allergen_tags          String[]    @default([])

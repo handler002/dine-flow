@@ -245,6 +245,7 @@ export async function createMenuItem(
       name: input.name,
       description: input.description ?? null,
       image_url: input.image_url ?? null,
+      model_3d_url: input.model_3d_url ?? null,
       base_price_minor: input.base_price_minor,
       dietary_type: input.dietary_type,
       allergen_tags: input.allergen_tags,

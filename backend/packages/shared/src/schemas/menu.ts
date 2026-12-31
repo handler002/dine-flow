@@ -81,6 +81,28 @@ export const createMenuItemSchema = z.object({
   name: z.string().trim().min(1).max(120),
   description: z.string().trim().max(400).nullable().optional(),
   image_url: z.string().url().nullable().optional(),
+  model_3d_url: z
+    .string()
+    .trim()
+    .refine(
+      (val) => {
+        if (val.startsWith('/')) {
+          return /\.(glb|gltf)(\?.*)?$/i.test(val);
+        }
+        try {
+          const parsed = new URL(val);
+          return (
+            (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+            /\.(glb|gltf)$/i.test(parsed.pathname)
+          );
+        } catch {
+          return false;
+        }
+      },
+      { message: '3D model URL must be an http(s) or relative /path URL ending in .glb or .gltf' }
+    )
+    .nullable()
+    .optional(),
   base_price_minor: z.number().int().min(0),
   dietary_type: z.enum([
     DietaryType.VEG,

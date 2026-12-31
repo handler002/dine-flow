@@ -34,6 +34,7 @@ export interface PublicMenuItemDTO {
   name: string;
   description: string | null;
   image_url: string | null;
+  model_3d_url?: string | null;
   base_price_minor: number;
   dietary_type: string;
   allergen_tags: string[];

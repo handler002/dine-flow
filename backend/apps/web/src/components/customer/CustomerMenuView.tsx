@@ -1277,7 +1277,7 @@ export function CustomerMenuView({ mode, tableToken }: CustomerMenuViewProps) {
                               active={favoriteIds.includes(item.id)}
                               onToggle={() => toggleFavoriteDish(item.id)}
                             />
-                            {item.image_url && (
+                            {(item.image_url || item.model_3d_url) && (
                               <button
                                 type="button"
                                 onClick={() =>
@@ -1286,18 +1286,30 @@ export function CustomerMenuView({ mode, tableToken }: CustomerMenuViewProps) {
                                     taxSlab: cat.tax_slab,
                                   })
                                 }
-                                aria-label={`Open live 3D view of ${item.name}`}
-                                className="group relative h-20 w-20 overflow-hidden rounded-xl border border-slate-200 shadow-sm focus:outline-none focus:ring-2 focus:ring-brand"
+                                aria-label={
+                                  item.model_3d_url
+                                    ? `Open interactive 360° 3D view of ${item.name}`
+                                    : `View photo of ${item.name}`
+                                }
+                                className="group relative h-20 w-20 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 shadow-sm focus:outline-none focus:ring-2 focus:ring-brand"
                               >
-                                <img
-                                  src={item.image_url}
-                                  alt={item.name}
-                                  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-110"
-                                />
-                                <span className="absolute bottom-1 right-1 inline-flex items-center gap-0.5 rounded-md bg-slate-950/80 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 backdrop-blur">
-                                  <Box className="h-2.5 w-2.5" />
-                                  3D
-                                </span>
+                                {item.image_url ? (
+                                  <img
+                                    src={item.image_url}
+                                    alt={item.name}
+                                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-110"
+                                  />
+                                ) : (
+                                  <span className="flex h-full w-full items-center justify-center text-brand">
+                                    <Box className="h-7 w-7" />
+                                  </span>
+                                )}
+                                {item.model_3d_url && (
+                                  <span className="absolute bottom-1 right-1 inline-flex items-center gap-0.5 rounded-md bg-slate-950/85 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 backdrop-blur">
+                                    <Box className="h-2.5 w-2.5" />
+                                    3D
+                                  </span>
+                                )}
                               </button>
                             )}
                             <Button
