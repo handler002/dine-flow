@@ -183,7 +183,7 @@ export default function StaffTabletPage() {
           parsed?.staff?.allowed_pages
         );
         if (!pages.includes(PageKey.POS)) {
-          router.replace(getHomeRouteForPages(pages));
+          window.sessionStorage.removeItem(STAFF_SESSION_KEY);
           return;
         }
         setActiveStaff({

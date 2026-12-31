@@ -14,7 +14,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  getHomeRouteForPages,
   OrderItemKitchenStatus,
   OrderStatus,
   OrderType,
@@ -104,6 +103,8 @@ function formatTimer(isoDate: string, nowMs: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+const KDS_SESSION_KEY = 'dineflow_kds_pin_session';
+
 export default function KdsPage() {
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [restaurantId, setRestaurantId] = useState<string | null>(null);
@@ -145,7 +146,7 @@ export default function KdsPage() {
     const admin = getAdminSession();
     setHasAdmin(Boolean(admin));
 
-    const staffRaw = window.sessionStorage.getItem('dineflow_staff_pin_session');
+    const staffRaw = window.sessionStorage.getItem(KDS_SESSION_KEY);
     if (staffRaw) {
       try {
         const parsed = JSON.parse(staffRaw) as {
@@ -157,7 +158,7 @@ export default function KdsPage() {
           parsed.staff.allowed_pages
         );
         if (!pages.includes(PageKey.KDS)) {
-          window.location.assign(getHomeRouteForPages(pages));
+          window.sessionStorage.removeItem(KDS_SESSION_KEY);
           return;
         }
         setAuthToken(parsed.staffSessionToken);
@@ -166,7 +167,7 @@ export default function KdsPage() {
         setActorPages(pages);
         return;
       } catch {
-        // Ignore parse error
+        window.sessionStorage.removeItem(KDS_SESSION_KEY);
       }
     }
 
@@ -176,7 +177,6 @@ export default function KdsPage() {
         admin.staff.allowed_pages
       );
       if (!pages.includes(PageKey.KDS)) {
-        window.location.assign(getHomeRouteForPages(pages));
         return;
       }
       setAuthToken(admin.accessToken);
@@ -252,7 +252,7 @@ export default function KdsPage() {
         return;
       }
       window.sessionStorage.setItem(
-        'dineflow_staff_pin_session',
+        KDS_SESSION_KEY,
         JSON.stringify({
           staffSessionToken: res.staff_session_token,
           staff: { ...res.staff, allowed_pages: pages },
@@ -677,7 +677,7 @@ export default function KdsPage() {
                 variant="outline"
                 size="sm"
                 onClick={() => {
-                  window.sessionStorage.removeItem('dineflow_staff_pin_session');
+                  window.sessionStorage.removeItem(KDS_SESSION_KEY);
                   setAuthToken(null);
                   setActorPages([]);
                 }}
